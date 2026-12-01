@@ -717,6 +717,68 @@ describe('OT-V1-1: the DONE writer', () => {
     expect(tokenUsage.total_tokens).toBeNull();
   });
 
+  it('writes a MEASURED ledger with an unavailable token counter when the dispatch record carries NO delivered tokens', () => {
+    expectWriterAvailable();
+    // A dispatch record of a slice that delivered NO context tokens carries
+    // `context_tokens_delivered: null`. The window itself is still MEASURED,
+    // so the token counter is UNAVAILABLE and MUST state why - the reason is
+    // the counter's own contract, and a missing reason makes the shared
+    // validator refuse the whole block.
+    const base = process.hrtime.bigint() - 50_000_000n;
+    writeDispatchRecord(
+      {
+        plan_id: PLAN_ID,
+        slice_id: SLICE_ID,
+        context_tokens_delivered: null,
+        dispatch_seq: 7,
+        started_monotonic_ns: `0x${base.toString(16)}`,
+      },
+      { directory: workspace.dispatchDir },
+    );
+    const result = runWriter(normalArgs());
+    const [block] = readLedgerBlocks(workspace.logPath);
+    const tokenUsage = block?.usage?.token_usage ?? {};
+    const unavailableZeros = [];
+    for (const counter of Object.values(block?.usage ?? {})) {
+      if (counter?.available !== false) continue;
+      for (const [key, value] of Object.entries(counter)) {
+        if (
+          ['available', 'source', 'measures', 'scope', 'reason', 'unavailable_reason'].includes(
+            key,
+          )
+        ) {
+          continue;
+        }
+        if (typeof value === 'number' && value === 0) unavailableZeros.push(key);
+      }
+    }
+    expect({
+      exit: result.status,
+      writer_output: result.output,
+      measurement_state: block?.measurement_state,
+    }).toEqual({
+      exit: 0,
+      writer_output: expect.stringContaining('is written into'),
+      measurement_state: 'MEASURED',
+    });
+    expect({
+      duration_type: typeof block?.duration_ms,
+      duration_is_positive:
+        typeof block?.duration_ms === 'number' ? block.duration_ms > 0 : false,
+    }).toEqual({ duration_type: 'number', duration_is_positive: true });
+    expect({
+      available: tokenUsage.available,
+      context_tokens_delivered: tokenUsage.context_tokens_delivered ?? null,
+      unavailable_reason: tokenUsage.unavailable_reason ?? null,
+      unavailable_zero_counters: unavailableZeros,
+    }).toEqual({
+      available: false,
+      context_tokens_delivered: null,
+      unavailable_reason: 'delivered_token_count_unavailable',
+      unavailable_zero_counters: [],
+    });
+  });
+
   it('writes the tool-execution counter as unavailable with a reason and NULL counters', () => {
     expectWriterAvailable();
     writeDispatchRecordInThePast(50);

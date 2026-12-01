@@ -419,14 +419,27 @@ iteration <n> status=<failed|passed>` markers, counts iterations, and
   unconstrained `jest`) in a single shell invocation. Always run targeted
   tests with `--testPathPattern`, `--testNamePattern`, or equivalent
   focused selectors. If the full regression matrix is genuinely required,
-  run it as separate sequential batched calls (`npm run build`, then
-  `npm run jest:base`, then `npm run jest:esm-ts`, then `npm run jest:mjs`,
-  then `npm run lint`), each in its own shell, or escalate to `00-helping`.
+  dispatch a **dedicated fresh runner agent** for it (§9.3) — never bundle it
+  with slice work — or escalate to `00-helping`.
 - **`04-implementing` may run TARGETED tests only.** The implementation
   agent may run a focused Jest slice as a preflight smoke check on files it
   changed. It must **never** run the full test suite, `coverage`, or any
   broad regression command. Acceptance-criteria validation remains the
   exclusive responsibility of `05-green-testing`.
+- **Long-Running Commands Run Alone (§9.3).** A long-running command — broad
+  test suite, whole-repo build or lint, RAG indexing — MUST NOT be bundled
+  with other slice work. Dispatch a dedicated fresh agent that runs only
+  that command and returns its result. The orchestrator never runs one
+  inline beside live slice work.
+- **Completion Notice, Not Polling (§9.2).** The orchestrator waits for the
+  automatic completion notice. Repeated `read_agent` calls against the same
+  agent are a workflow defect — at most one observation call per agent, and
+  only to retrieve a finished result, capture a hard-stop handoff, or take a
+  single blocking wait.
+- **~20-Minute Target, Hard Stop at >30 Minutes (§9.1).** Slices target ~20
+  minutes. An instance still running past 30 minutes is over budget: order
+  the stop, capture the structured handoff (gap report), and dispatch a
+  fresh instance. No grace extension, no "still progressing" exception.
 - **The orchestrator MUST NOT perform code edits itself.** The
   orchestrator's job is to classify, dispatch, wait, and advance — never to
   implement.
@@ -577,21 +590,31 @@ violation, not a recovery: stop it and re-dispatch fresh (RPE-8).
 
 ### §9.1 — Slice Time-Boxing
 
-- **Soft cap:** ~20 min for trivial/moderate slices, ~30 min for complex.
-- Slices should carry `estimate_minutes` alongside `estimate_hours`.
-- If an estimate exceeds the cap, the planner MUST split the slice before
-  dispatch.
-- If an agent is still running at cap+50% (30/45 min), check
-  `tool_calls_completed`. If progressing, allow one grace extension. If
-  static across multiple checks, **stop** the agent and re-dispatch a fresh
-  instance seeded with its gap report.
+- **Target: ~20 minutes per slice.** A slice is one thin objective, so it
+  SHOULD land inside the ~20-minute target.
+- Slices carry `estimate_minutes` alongside `estimate_hours` so the planner
+  can size against that target.
+- **Split before dispatch.** If a slice's `estimate_minutes` exceeds the
+  ~20-minute target, the planner MUST split it before dispatch. Complex work
+  is expressed as several thin slices, each inside the target — never as one
+  long slice.
+- **Hard stop at >30 minutes.** An instance still running past **30 minutes**
+  from dispatch is over budget, whether or not it looks busy. The
+  orchestrator MUST immediately **order the stop**, capture the instance's
+  **structured handoff** (the gap report — see Gap Report Contract below),
+  and dispatch a **fresh** instance seeded with that handoff (RPE-6).
+  There is no grace extension and no "it is still progressing" exception: a
+  >30-minute instance is a scope overrun, not legitimate complexity.
 - **Never nudge.** The orchestrator MUST NOT send a stalled or
   narration-stalled instance a "continue", "any progress?", or status message
   to revive it. Stop it, capture the gap report, and dispatch a fresh
   instance (RPE-6, RPE-8).
 - **Never reuse.** A stopped, completed, or idle instance is not resumed with
   `write_agent` for the remaining work. Follow-up work goes to a fresh
-  instance that loads its context from RAG (RPE-6, RPE-7).
+  instance that loads its context from RAG (RPE-6, RPE-7). The
+  stop-and-handoff order (§9.1 Orchestrator Overrun Handling) is a
+  **termination instruction** to the same instance — it asks that instance to
+  stop, not to continue, and it never moves work onto that instance.
 
 #### Thin Scope Before Dispatch (Doctrine Rule 1)
 
@@ -642,9 +665,22 @@ violation — the remaining work is unowned.
 
 #### Orchestrator Overrun Handling
 
-- At cap+50%, check `tool_calls_completed`. Progressing → one grace
-  extension. Static across multiple checks → **stop** the agent, capture its
-  gap report, re-dispatch a fresh instance.
+- The hard stop is **>30 minutes** from dispatch. There is no cap+50%
+  grace-extension path and no "it is still progressing" exception. The
+  orchestrator follows three steps, in order:
+  1. **Order the stop.** Send the running instance one explicit termination
+     instruction — inside its own assignment scope — to stop the current
+     line of work and return its structured handoff (gap report) now. This
+     is a termination order, not a nudge and not a revival: it asks the
+     instance to stop, not to continue (RPE-8).
+  2. **Capture the handoff.** Read the instance's final state with a single
+     `read_agent` call and record the gap report (§9.1 Gap Report Contract)
+     in the active plan. If the instance cannot emit a gap report, the
+     orchestrator reconstructs it from the plan and the recorded evidence —
+     the remaining work MUST NOT stay unowned.
+  3. **Dispatch a fresh instance.** Seed a **fresh** instance against the
+     same slice/step with the gap report as its starting point. The stopped
+     instance is finished and MUST NOT be resumed (RPE-6).
 - Prefer a **fresh** instance over a continued context for any overrun: a
   fresh instance re-reads the plan and cannot inherit a stale mental model.
 - `write_agent` is **not** an overrun-recovery tool. Do not revive a stalled
@@ -676,9 +712,10 @@ replaced, never resumed.
   Use when each step depends on the previous step's result.
 - **Background:** parallelizable slices and specialist reviews that can run
   while the orchestrator advances other work. Dispatch in background mode
-  and continue with other independent tool calls — do NOT poll with
-  `read_agent` immediately (the orchestrator is auto-notified on
-  completion).
+  and continue with other independent tool calls — do NOT poll. The
+  orchestrator is auto-notified when a background agent completes; that
+  notice, not a status query, is what releases the next step (see
+  Completion-Notice-First Waiting below).
 - **Always reserve ≥ 1 slot for the orchestrator.** See §12 for concurrency
   limits.
 - **Fresh instance per dispatch.** Background mode changes _when_ an agent
@@ -691,6 +728,32 @@ replaced, never resumed.
   rule (§9.1, RPE-8).
 - **Bounded fan-out.** Queue dispatches when the pool nears saturation;
   never fan out to "use every free slot" (RPE-5).
+
+#### Completion-Notice-First Waiting (No Polling)
+
+The orchestrator **waits for the completion notice**. It does not poll.
+
+- **The completion notice is the trigger.** A background agent's result
+  arrives as an automatic completion notification. The orchestrator's default
+  response to a running agent is to keep doing independent work or to return
+  control — never to query the agent's status.
+- **`read_agent` is not a polling tool.** The orchestrator MUST NOT issue
+  repeated `read_agent` calls against the same `agent_id` — no 3-minute
+  cadence, no "is it still alive?" loop, no second and third confirmation
+  reads. Repeated polling is a workflow defect: it burns orchestrator turns,
+  spends context on status noise, and delays the slice.
+- **At most one observation call per agent,** and only for one of three
+  reasons:
+  1. **Final result retrieval** — after the completion notice, to read the
+     full output of a finished agent. Paging a finished agent's history with
+     `since_turn` is allowed; re-observing a *running* agent is not.
+  2. **Hard-stop capture** — once, at the >30-minute hard stop, to read the
+     instance's last known state while ordering the stop-and-handoff.
+  3. **Single blocking wait** — one `read_agent` with `wait: true` and a long
+     timeout when the orchestrator has nothing else to do and needs the
+     result to proceed. This is a single wait, not a polling loop.
+- **Polling never revives.** A `read_agent` call is read-only. It MUST NOT be
+  used to nudge, remind, or prompt a running instance to continue (RPE-8).
 
 #### Parallel Scouts (Doctrine Rule 2)
 
@@ -735,6 +798,62 @@ Write-capable agents MAY run in parallel **only** when their file sets are
 Two agents MUST NOT write the same file concurrently. If the plan cannot
 express disjoint file sets, the work is not ready for parallel dispatch —
 split the slice first (Rule 1).
+
+### §9.3 — Long-Running Command Isolation
+
+A long-running command is **never bundled** with other slice work. It runs in
+its own dedicated, fresh agent whose only objective is that command.
+
+#### What counts as long-running
+
+- Broad or full test suites (`npm test`, `npm run test:silent`,
+  unconstrained `jest`, `npm run coverage`) — even when framed as a sanity
+  check.
+- Whole-repo builds and lints (`npm run build`, repo-wide `npm run lint`).
+- RAG indexing and corpus rebuilds (`node rag-index/build-index.mjs`,
+  `node rag-index/embed-index.mjs`, browser-snapshot builds).
+- Any command whose runtime can approach the ~20-minute slice target.
+
+#### The isolation rule
+
+- **One command, one agent.** Dispatch a **dedicated fresh agent** whose
+  single objective is to run that one command and return its result. The
+  runner runs the command, reports the outcome, and stops. It does **not**
+  edit source, does **not** start another slice, and does **not** continue
+  the parent slice's work.
+- **Never bundle.** The slice that needs the result MUST NOT also run the
+  command, and MUST NOT carry unrelated work while the command runs. A
+  bundled command turns one slow step into a whole-slice overrun — and an
+  overrun ends in a stop, a gap report, and a fresh instance. That is pure
+  waste when the command could have run alone.
+- **The orchestrator never runs it inline.** The orchestrator dispatches the
+  dedicated runner; it does not launch a long command in its own shell while
+  slice work is live.
+- **Results, not scope.** The runner returns results only — the command, the
+  exit code, the failing test names, and the artifact path. The parent slice
+  consumes the results and continues; it does not absorb the runner's
+  context.
+- **Targeted tests stay with their owner.** A focused, fast test run
+  (< ~5 minutes) that directly validates the slice's own files MAY stay
+  inside the slice owner. This rule applies to commands that can approach or
+  exceed the slice target.
+- **Sanctioned gate scripts are already isolated.** `shared-validation.gate.mjs`,
+  `code-coverage.gate.mjs`, and the other Tier-1 gates run their own commands
+  and write their own artifacts. Invoking a gate is not a bundle — keep using
+  the gate instead of hand-running its steps.
+
+#### The dedicated runner packet
+
+Dispatch the runner like any other slice — thin scope, RAG-loaded context,
+fresh instance:
+
+```text
+Execute command runner slice <slice-id>. Load context via Cortex MCP / get_slice_context.
+```
+
+The runner returns: the command, the exit code, the failing test names (if
+any), and the artifact path (if any). It returns nothing else — no code
+changes, no plan edits, no forwarded work.
 
 ## §10 — Pre-Green Specialist Review
 
@@ -915,16 +1034,25 @@ same files is a **planning defect** — split the slices (Rule 1) before
 dispatching. Overlapping write scopes are serialized through the file-lock
 tracker, never co-written.
 
-### Background Agent Polling
+### Background Agent Waiting
 
-When waiting for background agents, use `read_agent` with `timeout: 1200`
-(20 min) for trivial/moderate slices, `timeout: 1800` (30 min) for complex
-slices. Do NOT poll with short 3-minute timeouts. The orchestrator is
-auto-notified on completion; polling is only a safety net. If an agent
-hasn't completed after the timeout, check `tool_calls_completed`: if
-increasing, the agent is progressing; if static, it is **stalled** — stop it,
-capture its gap report, and dispatch a fresh instance (§9.1 stall-stop).
-Never nudge a stalled background agent into continuing.
+- **Wait for the completion notice.** The orchestrator is auto-notified when
+  a background agent completes. It does NOT poll (§9.2 Completion-Notice-First
+  Waiting).
+- **One wait, not a poll loop.** If the orchestrator has nothing else to do
+  and needs the result, it may issue a single blocking `read_agent` with
+  `wait: true` — `timeout: 1200` for a trivial/moderate slice, `timeout:
+  1800` for a complex one. A second, third, or cadence-based `read_agent`
+  call against the same agent is a workflow defect. A wait timeout is a
+  waiting bound, **not** a budget extension: if the wait expires, the
+  >30-minute hard stop below applies.
+- **Hard stop at >30 minutes.** If the agent has not completed 30 minutes
+  after dispatch, the orchestrator orders the stop, captures the structured
+  handoff (gap report), and dispatches a fresh instance (§9.1 Orchestrator
+  Overrun Handling). It does not extend the wait because the agent looks
+  busy.
+- **Never nudge.** Never send a stalled or narration-stalled agent a
+  "continue", "keep going", or "any progress?" message (§9.1, RPE-8).
 
 ## §13 — Plan Update at End
 
@@ -971,6 +1099,7 @@ For the following extracted reference material, see
 - Tier 3 dispatch capability table
 - Fix-packet YAML schema
 - Gap-report YAML schema (§9.1, Doctrine Rule 5)
+- Long-running command isolation packet and result contract (§9.3)
 - Gate reliability / graceful degradation (gate_error vs content failure)
 - Cortex freshness and file-lock hooks
 - Chrome DevTools MCP specialist quick reference

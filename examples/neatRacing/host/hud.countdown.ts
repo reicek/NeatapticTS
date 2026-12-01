@@ -12,6 +12,14 @@
  * the PREVIOUS reply's published clock while the overlay paints the
  * CURRENT one.
  *
+ * THE 'done' PHASE REMOVES THE OVERLAY: the empty token is the DISMISSAL
+ * SIGNAL, not a blank text. The HUD's apply step (`host/hud.ts`) reads that
+ * token and REMOVES the mounted overlay from the DOCUMENT, so the countdown
+ * LEAVES THE DOCUMENT instead of leaving a blanked element hanging over the
+ * track. The overlay is mounted ON DEMAND - it exists only while a token is
+ * published - so a later countdown (a race restart resets the race clock to
+ * zero) mounts a FRESH overlay.
+ *
  * WHY the RACE clock and never the wall clock: the race clock
  * (`raceState.elapsedS`) is the deterministic clock the physics publishes,
  * so the countdown can never JUMP or DRIFT against the wall clock (a
@@ -36,7 +44,7 @@
  *     P3 -->|"0.30 s"| P2["two<br/>token '2'<br/>throttle held"]
  *     P2 -->|"0.60 s"| P1["one<br/>token '1'<br/>throttle held"]
  *     P1 -->|"0.90 s"| PG["go<br/>token 'GO'<br/>throttle released"]
- *     PG -->|"2.10 s"| PD["done<br/>empty token<br/>overlay cleared"]
+ *     PG -->|"2.10 s"| PD["done<br/>empty token<br/>overlay removed from the document"]
  * ```
  *
  * The one-reply seam between the two consumers:
@@ -63,9 +71,12 @@
  *
  * Further reading: the DOM glow pass translates the canvas recipe's
  * `shadowBlur` bloom into CSS
- * [`text-shadow`](https://developer.mozilla.org/en-US/docs/Web/CSS/text-shadow),
- * and the canvas primitives it mirrors are
- * [`shadowBlur`](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/shadowBlur).
+ * [`text-shadow`](https://developer.mozilla.org/en-US/docs/Web/CSS/text-shadow)
+ * (MDN), and the canvas primitives it mirrors are
+ * [`shadowBlur`](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/shadowBlur)
+ * (MDN). The dismissal law removes the overlay with
+ * [`Node.remove()`](https://developer.mozilla.org/en-US/docs/Web/API/Node/remove)
+ * (MDN), which DETACHES the element from its parent instead of hiding it.
  */
 
 /**
@@ -97,11 +108,11 @@ export type NeatRacingHudCountdownPhase = 'three' | 'two' | 'one' | 'go' | 'done
 export const NEATRACING_HUD_COUNTDOWN_BEAT_S: number = 0.3;
 
 /**
- * The number of beats the GO phase holds before the countdown clears.
+ * The number of beats the GO phase holds before the overlay is dismissed.
  *
  * GO stays on screen for four beats (1.2 s of race clock) so the start
- * signal is readable at a glance; after that the phase is 'done' and the
- * overlay clears the token.
+ * signal is readable at a glance; after that the phase is 'done', whose
+ * empty token REMOVES the overlay from the document.
  */
 export const NEATRACING_HUD_COUNTDOWN_GO_BEATS: number = 4;
 
@@ -149,13 +160,16 @@ export const NEATRACING_HUD_COUNTDOWN_GLOW_SHADOW: string =
  * What each countdown phase renders and does.
  *
  * `label` is the token the HUD paints ('3', '2', '1' and 'GO'); the 'done'
- * phase carries the EMPTY token, which clears the overlay. `holdsThrottle`
- * is the gate law: while it is true the host sample site must publish a
- * zero throttle, so the car waits for the countdown instead of driving off
- * the grid before GO.
+ * phase carries the EMPTY token, which REMOVES the overlay from the
+ * document (the HUD's apply step reads the empty token as the DISMISSAL
+ * SIGNAL and detaches the mounted overlay, because a blanked overlay would
+ * stay mounted and visible over the track forever). `holdsThrottle` is the
+ * gate law: while it is true the host sample site must publish a zero
+ * throttle, so the car waits for the countdown instead of driving off the
+ * grid before GO.
  */
 export interface NeatRacingHudCountdownPhaseInfo {
-  /** The token the HUD paints for this phase ('' clears the overlay). */
+  /** The token the HUD paints for this phase ('' removes the overlay from the document). */
   readonly label: string;
   /** True while the sampled throttle must be held at zero. */
   readonly holdsThrottle: boolean;
@@ -198,9 +212,10 @@ export const NEATRACING_HUD_COUNTDOWN_PHASE_INFO: Readonly<
  *
  * The phase windows (the beat is `NEATRACING_HUD_COUNTDOWN_BEAT_S`):
  * 'three' [0, beat), 'two' [beat, 2*beat), 'one' [2*beat, 3*beat),
- * 'go' [3*beat, (3 + GO_BEATS) * beat) and 'done' from then on. A
- * negative reading is clamped to the start of the countdown, so a clock
- * that has not started yet still shows '3'.
+ * 'go' [3*beat, (3 + GO_BEATS) * beat) and 'done' from then on (whose
+ * empty token removes the overlay from the document). A negative reading
+ * is clamped to the start of the countdown, so a clock that has not
+ * started yet still shows '3'.
  *
  * @param elapsedS - The RACE clock reading in seconds (`raceState.elapsedS`).
  * @returns The countdown phase the reading belongs to.

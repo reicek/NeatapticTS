@@ -11,16 +11,30 @@
  * Pure dependency injection is used: only the `searchContextFn` seam is mocked;
  * filesystem reads are exercised through ephemeral test fixtures so the test
  * exercises the same parsing path as production.
+ *
+ * The RED contract of the duration-base lane (R11) lives in this file too: the
+ * producer writes the transient dispatch record of a slice on EVERY heartbeat
+ * of that slice, and the two cases at the top of this file state that the
+ * FIRST monotonic base of a slice identity survives every producer heartbeat
+ * while the heartbeat's live currency signals keep being refreshed. The RED
+ * cases are placed BEFORE the green guards so the red signal reads on its own.
  */
 
-import { writeFile, unlink } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile, unlink } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { createWorkflowTools } from './neataptic-workflow-mcp.mjs';
+import {
+  createWorkflowTools,
+  derivePlanId,
+  produceSliceDispatch,
+} from './neataptic-workflow-mcp.mjs';
 import {
   deriveLogsPath,
   findArchivedSliceDescriptor,
 } from './slice-context-archive.mjs';
+import { readDispatchRecord } from '../../telemetry/telemetry-contract.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,6 +100,166 @@ async function removeTempPlan(planPath) {
     }
   }
 }
+
+/**
+ * The RED contract of the duration-base stability lane (R11).
+ *
+ * The producer writes the transient dispatch record of a slice on EVERY
+ * heartbeat of that slice identity, and the helper that writes the record
+ * stamps a FRESH monotonic base whenever the caller omits one. The producer
+ * omits it today, so the second heartbeat of a slice identity RE-STAMPS the
+ * base and the writer measures the slice window from the LAST heartbeat
+ * instead of the FIRST dispatch.
+ *
+ * The two cases below are the contract of the fix: the FIRST base of a slice
+ * identity survives every producer heartbeat (RED-1), and the preserved base
+ * never FREEZES the heartbeat's live currency signals (RED-2).
+ */
+describe('neataptic-workflow-mcp produceSliceDispatch duration-base RED contract', () => {
+  /** The plan path both heartbeats share; the persisted plan id derives from it. */
+  const RED_PLAN_PATH = 'plans/__red-duration-base.plans.md';
+
+  /** The slice identity both heartbeats share. */
+  const RED_SLICE_ID = 'TR-S6-DURATION-BASE';
+
+  /** The temporary root of this lane's fixtures. */
+  let fixtureRoot = '';
+
+  /** The temporary directory the dispatch records are written to. */
+  let dispatchDirectory = '';
+
+  /** The temporary observation log the dispatch sequence number is counted from. */
+  let observationLogPath = '';
+
+  beforeEach(async () => {
+    fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'neataptic-duration-base-'));
+    dispatchDirectory = path.join(fixtureRoot, 'dispatch');
+    observationLogPath = path.join(fixtureRoot, 'tool-executions.jsonl');
+    await writeFile(observationLogPath, '', 'utf8');
+  });
+
+  afterEach(async () => {
+    await rm(fixtureRoot, { recursive: true, force: true });
+  });
+
+  /**
+   * Build a probe reader whose delivered-token signal is demonstrated, so the
+   * dispatch measures the token count this lane passes in.
+   *
+   * @returns {Function} The injectable probe reader.
+   */
+  function demonstratedProbeReader() {
+    return async () => ({
+      schema_version: 1,
+      report: 'attribution-sources',
+      signals: [
+        {
+          signal: 'context_tokens_delivered',
+          verdict: 'demonstrated',
+          owner: 'the workflow MCP (get_slice_context)',
+          measures:
+            'context tokens DELIVERED to the slice, not model consumption',
+          summary: 'the RED lane stubs the probe verdict',
+        },
+      ],
+    });
+  }
+
+  /**
+   * Dispatch the SAME slice identity twice and return both dispatch outcomes
+   * and both records as they stand on disk.
+   *
+   * The observation log grows between the two heartbeats, so the second
+   * heartbeat carries a different dispatch sequence number, and the pause
+   * guarantees that a re-stamped monotonic base would differ from the first.
+   *
+   * @returns {Promise<Record<string, unknown>>} The dispatch outcomes and records.
+   */
+  async function dispatchTwice() {
+    const identity = {
+      plan_id: derivePlanId(RED_PLAN_PATH),
+      slice_id: RED_SLICE_ID,
+    };
+
+    const first = await produceSliceDispatch({
+      planPath: RED_PLAN_PATH,
+      sliceId: RED_SLICE_ID,
+      tokenCount: 7,
+      measured: true,
+      probeReader: demonstratedProbeReader(),
+      dispatchRecordDirectory: dispatchDirectory,
+      observationLogPath,
+    });
+    const firstRecord = readDispatchRecord(identity, { directory: dispatchDirectory });
+
+    await appendFile(observationLogPath, '{"tool":"read"}\n', 'utf8');
+    await delay(5);
+
+    const second = await produceSliceDispatch({
+      planPath: RED_PLAN_PATH,
+      sliceId: RED_SLICE_ID,
+      tokenCount: 42,
+      measured: true,
+      probeReader: demonstratedProbeReader(),
+      dispatchRecordDirectory: dispatchDirectory,
+      observationLogPath,
+    });
+    const secondRecord = readDispatchRecord(identity, { directory: dispatchDirectory });
+
+    return { first, second, firstRecord, secondRecord };
+  }
+
+  /**
+   * RED-1: the second producer heartbeat of a slice identity PRESERVES the
+   * first base, so the measured window starts at the FIRST dispatch and not
+   * at the LAST heartbeat.
+   */
+  it('preserves the first dispatch base across a second producer heartbeat', async () => {
+    const { first, second, firstRecord, secondRecord } = await dispatchTwice();
+
+    expect({
+      firstOpened: first.opened,
+      secondOpened: second.opened,
+      firstStatus: firstRecord.status,
+      secondStatus: secondRecord.status,
+    }).toEqual({
+      firstOpened: true,
+      secondOpened: true,
+      firstStatus: 'OK',
+      secondStatus: 'OK',
+    });
+    expect(secondRecord.record.started_monotonic_ns).toBe(
+      firstRecord.record.started_monotonic_ns,
+    );
+  });
+
+  /**
+   * RED-2: the preserved base does NOT freeze the heartbeat - the second
+   * dispatch still refreshes `dispatch_seq` and `context_tokens_delivered`
+   * from the incoming record, so the record always carries the live currency
+   * and token signals of the heartbeat that wrote it.
+   */
+  it('refreshes the heartbeat currency signals while the preserved base stands', async () => {
+    const { firstRecord, secondRecord } = await dispatchTwice();
+
+    expect({
+      firstStatus: firstRecord.status,
+      secondStatus: secondRecord.status,
+    }).toEqual({
+      firstStatus: 'OK',
+      secondStatus: 'OK',
+    });
+    expect({
+      base: secondRecord.record.started_monotonic_ns,
+      dispatchSeq: secondRecord.record.dispatch_seq,
+      delivered: secondRecord.record.context_tokens_delivered,
+    }).toEqual({
+      base: firstRecord.record.started_monotonic_ns,
+      dispatchSeq: 1,
+      delivered: 42,
+    });
+  });
+});
 
 describe('neataptic-workflow-mcp get_slice_context archive retention', () => {
   /**

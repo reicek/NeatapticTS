@@ -322,9 +322,73 @@ binding rules; this table is a lookup aid only.
 | Two scouts whose questions depend on each other     | Dispatch sequentially                                      |
 | Two write-capable agents over disjoint file sets    | Dispatch in parallel                                       |
 | Two write-capable agents over overlapping file sets | Serialize; never co-write                                  |
+| Slice estimate exceeds the ~20-minute target        | Split it before dispatch                                    |
 | Agent reached its time budget                       | Stop it; capture the gap report; dispatch a fresh instance |
-| Agent still progressing at cap+50%                  | Grant one grace extension                                  |
-| Agent static across multiple checks at cap+50%      | Stop it; capture the gap report; dispatch a fresh instance |
+| Agent still running past 30 minutes                 | Order the stop; capture the gap report; dispatch a fresh instance |
+| Agent static across multiple checks                | Stop it; capture the gap report; dispatch a fresh instance |
+| A long-running command is needed                    | Dispatch a dedicated fresh runner agent for that command alone |
+| Orchestrator wants an agent's status                | Wait for the completion notice; do not poll                |
+
+## Long-Running Command Isolation (`execute` skill §9.3)
+
+A long-running command is **never bundled** with other slice work. It runs in
+a dedicated, fresh agent whose only objective is that command.
+
+**Qualifies as long-running:** broad/full test suites (`npm test`, `npm run
+test:silent`, unconstrained `jest`, `npm run coverage`); whole-repo builds
+and lints (`npm run build`, repo-wide `npm run lint`); RAG indexing and
+corpus rebuilds (`node rag-index/build-index.mjs`,
+`node rag-index/embed-index.mjs`); anything whose runtime can approach the
+~20-minute slice target.
+
+**Carve-outs:** a focused, fast test run (< ~5 minutes) that directly
+validates the slice's own files MAY stay inside the slice owner. Sanctioned
+gate scripts (`shared-validation.gate.mjs`, `code-coverage.gate.mjs`) run
+their own commands and write their own artifacts — invoking a gate is not a
+bundle; keep using the gate instead of hand-running its steps.
+
+### Dedicated runner packet
+
+```text
+Execute command runner slice <slice-id>. Load context via Cortex MCP / get_slice_context.
+```
+
+### Result contract
+
+The runner returns **results only** — no code changes, no plan edits, no
+forwarded work:
+
+```yaml
+command_result:
+  slice_id: '<slice-id>'
+  command: '<exact command run>'
+  exit_code: <integer>
+  failing_tests: ['<name>', ...] # or NONE
+  artifact_path: '<path>' # or NONE
+  summary: '<one-line outcome>'
+```
+
+The parent slice consumes these results and continues; it does not absorb the
+runner's context. The orchestrator dispatches the runner — it never launches
+a long command in its own shell while slice work is live.
+
+## Background Agent Waiting (`execute` skill §9.2, §12)
+
+- The **completion notice is the trigger**. The orchestrator is auto-notified
+  when a background agent completes; it does not poll for status.
+- At most **one** `read_agent` observation call per agent, and only to (1)
+  retrieve a finished result after the notice, (2) capture the hard-stop
+  handoff at the >30-minute stop, or (3) take a single blocking
+  `read_agent` with `wait: true` when the orchestrator has nothing else to
+  do. A repeated or cadence-based call against the same `agent_id` is a
+  workflow defect.
+- A wait timeout (`timeout: 1200` trivial/moderate, `timeout: 1800` complex)
+  is a **waiting bound, not a budget extension**. If the wait expires, the
+  >30-minute hard stop applies.
+- A `read_agent` call is read-only and MUST NOT be used to nudge, remind, or
+  prompt a running instance to continue.
+- Past 30 minutes from dispatch: order the stop, capture the gap report, and
+  dispatch a fresh instance (RPE-6). No grace extension.
 
 ## Gate Reliability (Consolidated Gate Graceful Degradation)
 

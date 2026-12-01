@@ -102,7 +102,9 @@ interface SliceContextResult {
     query: string | null;
     text: string;
     chunks: Array<Record<string, unknown>>;
-    token_count: number;
+    token_count: number | null;
+    token_count_measured: boolean;
+    unavailable_reason: string | null;
     dense_state: string | null;
     truncated: boolean;
     follow_up_refs: Array<Record<string, unknown>>;
@@ -2130,7 +2132,9 @@ slices:
             query: expect.any(String),
             text: '',
             chunks: [],
-            token_count: 0,
+            token_count: null,
+            token_count_measured: false,
+            unavailable_reason: 'no_matching_chunk_in_scope',
             truncated: false,
           }),
         }),
@@ -3200,7 +3204,9 @@ slices:
         searchContextFn:
           options.searchContextFn ?? makeProducerSearchContextFn(),
         attributionProbeReader: options.attributionProbeReader,
-        observationLogPath: options.observationLogPath,
+        observationLogPath:
+          options.observationLogPath ??
+          path.join(dispatchRoot, 'observation-log.jsonl'),
       }) as WorkflowTool[];
       const tool = tools.find((entry) => entry.name === 'get_slice_context');
       const result = (await (tool as WorkflowTool).handler({
@@ -3322,7 +3328,7 @@ slices:
       }).toEqual({
         delivered: null,
         available: false,
-        unavailableReason: 'delivered_token_count_unavailable',
+        unavailableReason: 'corpus_search_failed',
       });
     });
 
@@ -3401,9 +3407,9 @@ slices:
       }).toEqual({
         available: false,
         delivered: null,
-        unavailableReason: 'delivered_token_count_unavailable',
+        unavailableReason: 'no_matching_chunk_in_scope',
         recordDelivered: null,
-        responseTokenCount: 0,
+        responseTokenCount: null,
       });
     });
 

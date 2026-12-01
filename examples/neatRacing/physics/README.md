@@ -337,6 +337,15 @@ The authority is an ACCELERATION (m/s^2) toward zero: it is multiplied by
 (never `sign(slip)`), so the countersteer can never mirror the slide, and
 the intent magnitude gate is the in-model fallback of D2.3.
 
+THE LAW (Step 30, slice `P5-S30-damping`, AC-109-DAMPING-REPIN clause
+4a): `turnSign * AUTHORITY_MPS2 * ramp(|steer|) * speedPercent`. Only the
+`|steer|` factor was replaced - by the PINNED ramp above - so the
+`speedPercent` scaling is PRESERVED VERBATIM, the sign gates (a non-zero
+`turnSign` and a `sign(steer)` OPPOSING it) are UNCHANGED, and the
+`|slip| > MIN_SLIP_RAD` gate is UNCHANGED. The hard `|steer| >= MIN_STEER`
+gate is REPLACED by the ramp (the knee carries it), which is what makes
+the authority CONTINUOUS in the steering input.
+
 Parameters:
 - `committed` - The committed state (the slide and the latched turn).
 - `input` - The tick input (the steer and the speed percentile).
@@ -657,6 +666,11 @@ One physical drift tick: the tick-START sample the model reads.
 The countersteer authority (m/s^2) applied AGAINST the slide. It is an
 ACCELERATION: it is multiplied by `dt` to yield a velocity delta (REC-4).
 
+It is also the FULL-SCALE REFERENCE of the countersteer ramp (Step 30,
+slice `P5-S30-damping`, AC-109-DAMPING-REPIN clause 4): the ramp
+reaches EXACTLY 1.0 at full lock, so this value is the authority at
+full lock and at full speed - and only there.
+
 ### NEATRACING_DRIFT_COUNTERSTEER_MIN_SLIP_RAD
 
 The minimum committed slip (rad) at which the countersteer authority is
@@ -664,8 +678,17 @@ applied - below it there is no slide left to catch.
 
 ### NEATRACING_DRIFT_COUNTERSTEER_MIN_STEER
 
-The minimum countersteer steering magnitude (band 0.85-0.95): the in-model
+The KNEE of the countersteer ramp: the countersteer steering magnitude
+at which the authority starts to rise (band 0.85-0.95): the in-model
 fallback for the producer-declared countersteer intent (D2.3).
+
+THE MEANING IS UNCHANGED, THE FORM IS NOT (Step 30, slice
+`P5-S30-damping`, AC-109-DAMPING-REPIN clause 4): this is the KNEE of
+the countersteer ramp - the authority is EXACTLY 0 at and below the knee
+and RISES FROM 0 at the knee - so the no-authority-on-a-small-steer
+guard is NOT weakened. The hard `|steer| >= 0.9` GATE is GONE: the knee
+is now carried by the ramp itself, so the authority is CONTINUOUS in the
+steering input instead of stepping by 63 m/s^2 across the knee.
 
 ### NEATRACING_DRIFT_EXIT_RATE_RAD_PER_S
 
@@ -809,7 +832,22 @@ of the visual half, and the bound the per-tick pose-target step rides on.
 
 ### NEATRACING_DRIFT_POSE_DAMPING_RAD_PER_S
 
-The pose-spring damping (rad/s): zeta = 0.35 (about 31 % first overshoot).
+The pose-spring damping (rad/s): zeta = 1.206388888888889 (OVER-DAMPED).
+
+RE-PINNED (Step 30, slice `P5-S30-damping`, AC-109-DAMPING-REPIN): the
+damping ratio is `43.43 / (2 * sqrt(324))` = 1.206388888888889, so the
+visual pose spring is now OVER-DAMPED: the body NEVER travels past its
+settled pose (the MEASURED true far-side overshoot is EXACTLY 0.0000 deg,
+float-exact) and the body NEVER rings out. The stiffness (omega = 18
+rad/s) is HELD, so the spring's natural frequency is unchanged - only the
+ring-out is gone.
+
+WHY 43.43 AND NOT THE SMALLEST OVER-DAMPED VALUE: the settle time is
+NON-MONOTONIC in the damping ratio (the settle is a ring-out law, not a
+monotone decay), so the smallest over-damped value is NOT the smallest
+legal one: 43.42 rad/s settles in 30 ticks - the corpus floor itself,
+with no margin - and is rejected. The measured ladder and the five
+measured margins are recorded in the plan.
 
 ### NEATRACING_DRIFT_POSE_ENVELOPE_RAD
 

@@ -62,14 +62,27 @@ Binding on every dispatch. Full text: `execute` skill §9.0.1 (RPE-6/7/8) and `.
 - **Sub-agents own their work, never forward** — no sideways re-dispatch or chaining; escalate blockers up to the orchestrator.
 - **Stalled or narration-stalled = STOP, never nudge** — stop it, capture the gap report, dispatch a fresh instance seeded with it.
 - **Bounded fan-out** — reserve at least one orchestrator slot; size the fan-out to the task, not to free slots.
+- **~20-minute slice target; hard stop at >30 minutes** — split a slice whose estimate exceeds the target before dispatch; an instance still running past 30 minutes is over budget, so order the stop, capture its gap report, and dispatch a fresh instance. No grace extension.
+- **Long-running commands run alone** — never bundle a broad test suite, whole-repo build/lint, or RAG indexing with other slice work; dispatch a dedicated fresh runner agent for that command only.
 
 `write_agent` is permitted only for a small clarification inside an agent's own assignment scope — never to recycle an agent, hand off unfinished work, or substitute for a fresh instance.
 
 ## Time-Boxing
 
-- Soft cap: ~20 min (trivial/moderate), ~30 min (complex).
-- If an agent exceeds cap+50%, check progress; if static, it is STALLED — stop it, capture its gap report, and re-dispatch a FRESH instance seeded with that report.
+- Target: ~20 min per slice. A slice whose estimate exceeds the target is split before dispatch.
+- Hard stop at >30 min: an instance still running past 30 minutes from dispatch is over budget — order the stop, capture its structured handoff (gap report), and dispatch a FRESH instance seeded with that report. No grace extension, no "still progressing" exception.
 - Never nudge a stalled or narration-stalled instance ("continue", "any progress?"); a nudge is a violation, not a recovery — stop and re-dispatch fresh.
+
+## Waiting for Background Agents
+
+- Wait for the automatic completion notice; do NOT poll with repeated `read_agent` calls.
+- At most one observation call per agent — to retrieve a finished result, capture a hard-stop handoff, or take a single blocking `read_agent` with `wait: true`. A `read_agent` call is read-only and never a nudge.
+
+## Long-Running Commands
+
+- Never bundle a long-running command (full test suite, whole-repo build/lint, RAG indexing) with other slice work.
+- Dispatch a dedicated fresh runner agent for that one command only; it returns the command, exit code, failing test names, and artifact path — nothing else.
+- The orchestrator never runs a long command inline while slice work is live. Targeted tests (< ~5 min) on the slice's own files stay with the slice owner.
 
 ## Concurrency
 

@@ -45,6 +45,21 @@
  * previous reply's published clock while the overlay paints the current
  * one.
  *
+ * The COUNTDOWN OVERLAY is mounted as a SIBLING of the painted readout
+ * wrapper, INSIDE the resolved host container. The readout box paints its
+ * own translucent dark backdrop (`HUD_OVERLAY_BG`), so an overlay nested
+ * inside that box would read the 96 px start token THROUGH the box
+ * instead of over the live scene; mounted beside the wrapper, the
+ * overlay has NO painted ancestor at all and the start token reads over
+ * the track.
+ *
+ * The countdown is DISMISSED CLEANLY: the 'done' phase REMOVES the
+ * overlay element from the document instead of blanking its text, because
+ * a blanked overlay stays mounted (and visible) over the track forever.
+ * A later countdown (a race restart resets the race clock to zero) mounts
+ * a FRESH overlay, so the overlay is allocated only on the transition
+ * from the empty token to a painted one.
+ *
  * The DEPARTURE HINT is an ADVISORY display of the ONE published FINE
  * surface classification (`TrackSurfaceClassification`,
  * published by `physics/collision.utils.ts`): the hint fires when the
@@ -54,9 +69,13 @@
  * NO speed, NO penalty and NO physics state: it is a DISPLAY, in the
  * same spirit as the traction readout.
  *
- * Allocation policy: `createHud` is the only DOM allocator (the five
- * readout labels plus the countdown overlay and the departure hint are
- * created once inside one wrapper), and `update()` performs no per-frame
+ * Allocation policy: `createHud` allocates the HUD DOM (the five
+ * readout labels plus the departure hint are created once inside one
+ * wrapper), and the COUNTDOWN overlay is the one element `update()` may
+ * allocate: it is mounted on demand into the host container and removed
+ * again when the countdown ends, so the allocation happens ONLY on the
+ * empty-token -> painted-token transition (and on its dismissal), never
+ * per frame. Apart from those transitions `update()` performs no
  * DOM/geometry allocation beyond the unavoidable display strings passed
  * to `textContent` (zero allocations is not technically achievable for
  * a text repaint; this is the minimal allocation form — one string per
@@ -79,6 +98,101 @@
  * timers. Not claimed (same-runtime rung only): cross-environment byte
  * equality (DOM layout differences across browsers do not affect text
  * content or the pinned style token strings).
+ *
+ * THE DOM TOPOLOGY: the HUD paints TWO surfaces inside ONE shared host
+ * container, and the second surface is a SIBLING of the first on
+ * purpose. The readout wrapper is the translucent dark box in the
+ * top-left corner; the countdown overlay is the viewport-centred start
+ * token. Nesting the overlay inside the wrapper would put the 96 px
+ * token UNDER the box's own painted backdrop, so the two surfaces meet
+ * at the container instead of inside each other:
+ *
+ * ```mermaid
+ * flowchart TB
+ *     Scene["live scene<br/>the letterboxed canvas"]
+ *     subgraph Layer["shared host container<br/>the fixed hud-output layer"]
+ *         Wrapper["HUD readout wrapper<br/>absolute, top-left, z-index 10<br/>painted translucent backdrop"]
+ *         Overlay["countdown overlay<br/>position fixed, z-index 20<br/>pointer-events: none"]
+ *         Foreign["foreign control DOM<br/>race-mode select, track select, network panel"]
+ *         Labels["speed / lap / time / traction labels<br/>plus the controls hint"]
+ *         Departure["departure hint<br/>absolute, top: 100%"]
+ *         Wrapper --> Labels
+ *         Wrapper --> Departure
+ *     end
+ *     Scene -.->|"the start token paints OVER the scene"| Overlay
+ *
+ *     classDef boundary fill:#001522,stroke:#0fb5ff,color:#9fdcff,stroke-width:2px;
+ *     classDef spotlight fill:#2a1029,stroke:#ff5cff,color:#ffe6ff,stroke-width:3px;
+ *
+ *     class Scene,Wrapper,Foreign,Labels,Departure boundary;
+ *     class Overlay spotlight;
+ * ```
+ *
+ * The container is SHARED: the host shell mounts the race-mode selector,
+ * the track selects and the network panel into the SAME element, so a
+ * walk over the container can also see FOREIGN control DOM. That is
+ * exactly why the container is a READ-ONLY surface for its callers — the
+ * HUD owns the elements it creates inside it and nothing else.
+ *
+ * THE OVERLAY LIFECYCLE: the countdown overlay is the ONE element a
+ * per-frame repaint may allocate, and it is allocated only on the
+ * transition from "no token" to "a token". Every other frame writes the
+ * next token onto the element that is already mounted, and the end of
+ * the countdown REMOVES the element from the document, because a
+ * blanked overlay would stay visible over the track forever:
+ *
+ * ```mermaid
+ * flowchart LR
+ *     Idle["no overlay mounted<br/>the countdown has not started"] -->|"token '3'<br/>allocate and mount"| Mounted["overlay mounted<br/>a sibling of the readout wrapper"]
+ *     Mounted -->|"token '2' / '1' / 'GO'<br/>write textContent only"| Mounted
+ *     Mounted -->|"token ''<br/>the done phase removes the element"| Idle
+ * ```
+ *
+ * Further reading: the mount uses
+ * [`Element.append()`](https://developer.mozilla.org/en-US/docs/Web/API/Element/append)
+ * (MDN), the dismissal uses
+ * [`Node.remove()`](https://developer.mozilla.org/en-US/docs/Web/API/Node/remove)
+ * (MDN), the token is written with
+ * [`Node.textContent`](https://developer.mozilla.org/en-US/docs/Web/API/Node/textContent)
+ * (MDN), the container is resolved with
+ * [`Document.getElementById()`](https://developer.mozilla.org/en-US/docs/Web/API/Document/getElementById)
+ * (MDN), the overlay is placed with
+ * [`position: fixed`](https://developer.mozilla.org/en-US/docs/Web/CSS/position)
+ * (MDN), it opts out of hit testing with
+ * [`pointer-events`](https://developer.mozilla.org/en-US/docs/Web/CSS/pointer-events)
+ * (MDN), and the two-pass neon recipe is CSS
+ * [`text-shadow`](https://developer.mozilla.org/en-US/docs/Web/CSS/text-shadow)
+ * (MDN).
+ *
+ * @example
+ * ```ts
+ * const hud = createHud('neatracing-hud-output');
+ * hud.update({
+ *     speedUnitsPerS: 89,
+ *     raceState: createRaceRulesState(),
+ * });
+ * // hud.speedLabel.textContent === '320 km/h'
+ * // hud.lapLabel.textContent === 'Lap 1/20'
+ * // hud.timeLabel.textContent === '0:00.0'
+ * // the traction readout in the same wrapper reads 'Traction 0%'
+ * ```
+ *
+ * @example
+ * ```ts
+ * const hud = createHud('neatracing-hud-output');
+ * hud.update({
+ *     speedUnitsPerS: 0,
+ *     raceState: { ...createRaceRulesState(), elapsedS: 0.2 },
+ * });
+ * // the countdown overlay is mounted as a direct child of hud.container
+ * // and paints the token '3'
+ *
+ * hud.update({
+ *     speedUnitsPerS: 0,
+ *     raceState: { ...createRaceRulesState(), elapsedS: 9 },
+ * });
+ * // the done phase removes the overlay from the document again
+ * ```
  */
 
 import { type TrackSurfaceClassification } from '../physics/collision.utils';
@@ -214,6 +328,18 @@ const HUD_COUNTDOWN_TEXT_ALIGN_CENTER: string = 'center';
 const HUD_COUNTDOWN_POINTER_EVENTS_NONE: string = 'none';
 
 /**
+ * The countdown overlay's stacking order.
+ *
+ * WHY IT SITS ABOVE THE READOUT BOX: the overlay is a SIBLING of the
+ * painted readout wrapper (the readout box paints its own dark backdrop,
+ * so the countdown must never be nested inside it), and two siblings in
+ * the same stacking context paint in stacking order — the countdown
+ * carries the higher z-index so the start token always reads over the
+ * readout box.
+ */
+const HUD_COUNTDOWN_Z_INDEX: number = 20;
+
+/**
  * The departure hint's accent color: magenta (the reserved second accent
  * of the recycled palette — the hint is a WARNING line, so it takes the
  * accent the lap readout does not own, and the palette stays the
@@ -284,13 +410,39 @@ export interface NeatRacingHudState {
 /**
  * The constructed HUD controller handed to the host shell.
  *
- * The interface exposes the overlay wrapper plus the speed, lap and time
- * readout labels; `update` repaints every published label, including the
- * traction readout, the controls hint, the countdown overlay and the
- * departure hint.
+ * The interface exposes the host container the HUD surface is mounted
+ * into plus the speed, lap and time readout labels; `update` repaints
+ * every published label, including the traction readout, the controls
+ * hint, the countdown overlay and the departure hint.
+ *
+ * THE CONTAINER IS A READ-ONLY SURFACE: `container` is the resolved
+ * host container the HUD mounts into, and it is SHARED — the host shell
+ * mounts the race-mode selector, the track `<select>`s and the network
+ * panel into the SAME element. A caller that walks the container may
+ * therefore also see FOREIGN control DOM, so the container must be
+ * treated as READ-ONLY: never restyle it, never append to it and never
+ * remove it from the document. The HUD owns only the elements it
+ * creates inside it — the painted readout wrapper and the countdown
+ * overlay — and nothing else in the container.
  */
 export interface NeatRacingHud {
-  /** The overlay wrapper mounted inside the output container. */
+  /**
+   * The resolved HOST container the HUD surface is mounted into: the
+   * painted readout wrapper AND the countdown overlay live inside it.
+   *
+   * WHY THE HOST CONTAINER AND NOT THE READOUT WRAPPER: the countdown
+   * overlay is a SIBLING of the painted readout wrapper (never a
+   * descendant — the wrapper's translucent dark box would sit under the
+   * start token), so the surface the controller reports is the container
+   * that owns BOTH. A caller that walks this container therefore sees
+   * every HUD element, and the countdown overlay carries no painted
+   * ancestor.
+   *
+   * READ-ONLY: this container is shared with the host's other control
+   * DOM, so a caller must never restyle it, append to it or remove it
+   * from the document (see the read-only container contract on this
+   * interface).
+   */
   readonly container: HTMLElement;
   /** Speed readout label (cyan accent). */
   readonly speedLabel: HTMLElement;
@@ -516,30 +668,49 @@ function createHudLabel(wrapper: HTMLElement, color: string): HTMLElement {
 }
 
 /**
- * What: builds the COUNTDOWN overlay element inside the HUD wrapper —
- * the Flappy-style 3-2-1-GO start token, painted with the two-pass neon
- * recipe (the GLOW pass as a `text-shadow` behind, the CRISP core colour
- * on top) and centred in the viewport.
+ * What: builds the COUNTDOWN overlay element — the Flappy-style
+ * 3-2-1-GO start token, painted with the two-pass neon recipe (the GLOW
+ * pass as a `text-shadow` behind, the CRISP core colour on top) and
+ * centred in the viewport.
  *
  * Why: the countdown is a START signal for the whole race, so it must
  * read over the track instead of inside the top-left readout box; the
- * element is `position: fixed` and therefore viewport-relative, while it
- * stays a DESCENDANT of the HUD wrapper so the overlay surface keeps
- * owning it.
+ * element is `position: fixed` and therefore viewport-relative.
+ *
+ * Why the HOST CONTAINER and not the HUD wrapper: the wrapper paints its
+ * own translucent dark backdrop (`HUD_OVERLAY_BG`), so an overlay nested
+ * inside it would read the 96 px start token THROUGH that box instead of
+ * over the live scene. The overlay is therefore mounted as a SIBLING of
+ * the wrapper, directly inside the resolved host container, and it has no
+ * painted ancestor at all.
  *
  * Why the pointer opt-out: the host output container re-enables pointer
- * events for its direct children, so the countdown (a grandchild) would
- * otherwise sit on top of the track and swallow clicks.
+ * events for its direct children (`#neatracing-hud-output > *`), and the
+ * overlay IS one of those direct children now — so its own inline
+ * `pointer-events: none` MUST stay (an inline style beats the stylesheet
+ * rule) or the start token would sit on top of the track and swallow
+ * clicks.
  *
- * @param wrapper - The HUD wrapper the countdown overlay is appended to.
+ * @param container - The resolved host container the countdown overlay is
+ * appended to (the sibling mount beside the painted readout wrapper).
  * @returns The created countdown overlay element.
+ *
+ * @example
+ * ```ts
+ * const overlay = createHudCountdownLabel(container);
+ * overlay.style.position; // 'fixed' (viewport-centred, not a flow child)
+ * overlay.style.pointerEvents; // 'none' (never swallows a track click)
+ * overlay.textContent = '3';
+ * container.contains(overlay); // true (a direct child of the host container)
+ * ```
  */
-function createHudCountdownLabel(wrapper: HTMLElement): HTMLElement {
+function createHudCountdownLabel(container: HTMLElement): HTMLElement {
   const label: HTMLElement = document.createElement('div');
   label.style.position = HUD_COUNTDOWN_POSITION_FIXED;
   label.style.top = HUD_COUNTDOWN_CENTER_50_PERCENT;
   label.style.left = HUD_COUNTDOWN_CENTER_50_PERCENT;
   label.style.transform = HUD_COUNTDOWN_TRANSFORM_CENTER;
+  label.style.zIndex = String(HUD_COUNTDOWN_Z_INDEX);
   label.style.fontFamily = HUD_FONT_MONOSPACE;
   label.style.fontSize = HUD_COUNTDOWN_FONT_96PX;
   label.style.fontWeight = HUD_COUNTDOWN_FONT_WEIGHT_700;
@@ -550,8 +721,57 @@ function createHudCountdownLabel(wrapper: HTMLElement): HTMLElement {
   label.style.color = NEATRACING_HUD_COUNTDOWN_CORE_COLOR;
   label.style.textShadow = NEATRACING_HUD_COUNTDOWN_GLOW_SHADOW;
   label.style.pointerEvents = HUD_COUNTDOWN_POINTER_EVENTS_NONE;
-  wrapper.appendChild(label);
+  container.appendChild(label);
   return label;
+}
+
+/**
+ * What: publishes the countdown token on the countdown overlay, mounting
+ * the overlay on demand and removing it again when the countdown ends.
+ *
+ * Why the mount/dismiss pair: the overlay reads over the live scene
+ * only while it is a SIBLING of the painted readout wrapper, and the
+ * 'done' phase must LEAVE THE DOCUMENT — a blanked overlay stays
+ * mounted (and visible) over the track long after the countdown is over.
+ * A later countdown (a race restart resets the race clock to zero) mounts
+ * a FRESH overlay.
+ *
+ * Why the zero-allocation shape: the overlay is allocated ONLY on the
+ * transition from the empty token to a painted one; every other frame
+ * writes the token onto the element that is already mounted.
+ *
+ * @param container - The resolved host container the overlay is mounted into.
+ * @param overlay - The mounted countdown overlay, or null when none is mounted.
+ * @param token - The countdown token to publish ('' dismisses the overlay).
+ * @returns The mounted countdown overlay, or null when the overlay was
+ *   dismissed.
+ *
+ * @example
+ * ```ts
+ * let overlay: HTMLElement | null = null;
+ *
+ * overlay = applyHudCountdownToken(container, overlay, '3');
+ * // mounts the overlay on the first token and returns it
+ *
+ * overlay = applyHudCountdownToken(container, overlay, 'GO');
+ * // rewrites the token on the ALREADY mounted overlay (no new allocation)
+ *
+ * overlay = applyHudCountdownToken(container, overlay, '');
+ * // removes the overlay from the document and returns null
+ * ```
+ */
+function applyHudCountdownToken(
+  container: HTMLElement,
+  overlay: HTMLElement | null,
+  token: string,
+): HTMLElement | null {
+  if (token === '') {
+    overlay?.remove();
+    return null;
+  }
+  const mounted: HTMLElement = overlay ?? createHudCountdownLabel(container);
+  mounted.textContent = token;
+  return mounted;
 }
 
 /**
@@ -605,11 +825,13 @@ function createHudDepartureLabel(wrapper: HTMLElement): HTMLElement {
  * `createRaceModeSelector`). Throws instead of returning a null HUD so
  * boot order bugs surface immediately instead of as silent blank HUDs.
  *
- * Allocation contract: this function performs all HUD DOM allocation
- * for the page lifetime (one wrapper + seven labels — speed, lap, time,
- * traction, the controls hint, the countdown overlay and the departure
- * hint — each once); `update()` then only writes textContent strings
- * per frame.
+ * Allocation contract: this function allocates the HUD DOM for the page
+ * lifetime (one wrapper + six labels — speed, lap, time, traction, the
+ * controls hint and the departure hint — each once); the COUNTDOWN
+ * overlay is mounted ON DEMAND into the host container (it is created
+ * when a countdown token appears and REMOVED again when the countdown
+ * ends), so `update()` writes textContent strings per frame and only
+ * touches the DOM on the countdown mount/dismiss transitions.
  *
  * @param outputId - Reserved host DOM id; `neatracing-hud-output` in
  * the host shell and the slice fixture suite.
@@ -649,11 +871,15 @@ export function createHud(outputId: string): NeatRacingHud {
   // car is drivable or the race reads as broken on first load.
   const hintLabel: HTMLElement = createHudLabel(wrapper, HUD_HINT_LABEL_COLOR);
   hintLabel.textContent = HUD_CONTROLS_HINT_TEXT;
-  // Countdown overlay: the Flappy-style 3-2-1-GO start signal.
-  // It is repainted by `update` from the RACE clock and it is not exposed
+  // Countdown overlay (the Flappy-style 3-2-1-GO start signal): it is
+  // repainted by `update` from the RACE clock and it is not exposed
   // on the public controller interface (the read model is the contract,
-  // not the label element).
-  const countdownLabel: HTMLElement = createHudCountdownLabel(wrapper);
+  // not the label element). It is mounted into the HOST CONTAINER as a
+  // SIBLING of the painted readout wrapper (never inside it — the
+  // wrapper's translucent dark box would sit under the start token), and
+  // it is mounted ON DEMAND: the overlay exists only while a countdown
+  // token is published.
+  let countdownLabel: HTMLElement | null = null;
   // Departure hint overlay (AC-107-LAW): the ADVISORY "return to the
   // track" line. It is repainted by `update` from the PUBLISHED FINE
   // surface classification and it is not exposed on the public
@@ -662,7 +888,7 @@ export function createHud(outputId: string): NeatRacingHud {
   const departureLabel: HTMLElement = createHudDepartureLabel(wrapper);
 
   const hud: NeatRacingHud = {
-    container: wrapper,
+    container,
     speedLabel,
     lapLabel,
     timeLabel,
@@ -675,10 +901,17 @@ export function createHud(outputId: string): NeatRacingHud {
       // from the wall clock, and from the SHARED phase law in
       // `hud.countdown.ts` — the same law the host gate reads before it
       // releases the throttle. The 'done' phase carries the empty token,
-      // which clears the overlay when the race is under way.
+      // which REMOVES the overlay from the document: a blanked overlay
+      // would stay mounted (and visible) over the track forever, so the
+      // countdown must LEAVE THE DOCUMENT instead.
       const countdownPhase = resolveHudCountdownPhase(state.raceState.elapsedS);
-      countdownLabel.textContent =
+      const countdownToken =
         NEATRACING_HUD_COUNTDOWN_PHASE_INFO[countdownPhase].label;
+      countdownLabel = applyHudCountdownToken(
+        container,
+        countdownLabel,
+        countdownToken,
+      );
       // The ADVISORY departure hint comes from the ONE published FINE
       // surface classification and from NOTHING else (no clock, no
       // re-derived surface model): the law lives in `hud.departure.ts`.

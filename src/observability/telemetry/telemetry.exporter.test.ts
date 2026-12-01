@@ -61,13 +61,14 @@
  * TypeScript test would be a module-resolution failure of the test's own
  * making.
  *
- * THE ONE LANE THAT WRITES OUTSIDE A TEMPORARY DIRECTORY: the "REAL local
- * JSONL" lane deliberately writes into the REAL sink root (`logs/telemetry`)
- * because the privacy sweep has to run over a REAL artefact - a sweep over
- * a temporary directory proves nothing about what the vertical persists.
- * The lane is additive (it appends sanitized records), the sink root is
- * git-ignored, and the lane asserts the artefact against the repo's own
- * contract scanner.
+ * EVERY LANE WRITES INTO A TEMPORARY DIRECTORY: the privacy-sweep lane
+ * writes its per-signal fixtures into a throwaway sink directory and runs
+ * the repo's own contract scanner over those REAL artefacts - a sweep over
+ * an empty directory would prove nothing, but a sweep over the REAL
+ * repository sink would append unit-test fixtures to it. The lane asserts
+ * the DEFAULT sink directory of the exporter as the REAL `logs/telemetry`
+ * path READ-ONLY, and it proves the isolation: the fixtures land in the
+ * temporary sink and the REAL sink stays byte-for-byte unchanged.
  *
  * WHY THE ALLOW-LIST INJECTION SEAM EXISTS: the deny pass of the sanitiser
  * is unreachable through the public allow-lists, because every signal
@@ -823,34 +824,44 @@ describe('OT-V1-1: the telemetry exporter (vertical slice A)', () => {
     });
   });
 
-  describe('the REAL local JSONL the privacy sweep enumerates', () => {
-    it('writes a sanitized JSONL into the REAL sink root and the repo contract scanner finds NO violation in it', async () => {
-      const [exporters, policy] = await Promise.all([
-        loadModule<ExporterModule>(EXPORTER_MODULE_SPECIFIER),
-        loadModule<PolicyModule>(POLICY_MODULE_SPECIFIER),
-      ]);
+  describe('the JSONL fixtures the privacy sweep enumerates', () => {
+    it('writes the sanitized JSONL fixtures into a TEMPORARY sink and the repo contract scanner finds NO violation in it', async () => {
+      const exporters = await loadModule<ExporterModule>(
+        EXPORTER_MODULE_SPECIFIER,
+      );
       const defaultExporter = await exporters.createJsonlExporter({
         signal: 'trace',
       });
       const sinkDirectory = defaultExporter.sinkDirectory;
       expect(sinkDirectory.replace(/\\/g, '/')).toMatch(/\/logs\/telemetry$/);
 
+      // THE REAL SINK IS READ-ONLY FOR THIS LANE: its content is captured
+      // BEFORE the fixtures are written, so the isolation assertion at the
+      // end of the lane can prove that no fixture landed in it.
+      const realSinkTextBefore = readSinkText(sinkDirectory);
+
+      // THE FIXTURES GO INTO A TEMPORARY SINK: a unit test must never append
+      // its artefacts to the REAL repository sink. The directory does not
+      // exist yet, so the "created on demand" behaviour is still exercised.
+      const fixtureSinkDirectory = createMissingSinkDirectory();
       for (const signal of ['trace', 'metric', 'log'] as const) {
-        const exporter = await exporters.createJsonlExporter({ signal });
-        const entry = policy.TELEMETRY_ALLOW_LIST[signal];
-        await exporter.exportRecord({
-          name: entry.recordNames[0],
-          attributes: { [entry.attributeNames[0]]: signal },
+        const fixture = await createSignalFixture(
+          signal,
+          fixtureSinkDirectory,
+        );
+        await fixture.exporter.exportRecord({
+          name: fixture.recordName,
+          attributes: { [fixture.attributeName]: signal },
           ...(signal === 'trace'
             ? { interval: { startMonotonicMs: 0, endMonotonicMs: 250 } }
             : {}),
         });
-        await exporter.forceFlush();
+        await fixture.exporter.forceFlush();
       }
 
-      const files = readdirSync(sinkDirectory, { withFileTypes: true })
+      const files = readdirSync(fixtureSinkDirectory, { withFileTypes: true })
         .filter((entry) => entry.isFile() && entry.name.endsWith('.jsonl'))
-        .map((entry) => path.join(sinkDirectory, entry.name))
+        .map((entry) => path.join(fixtureSinkDirectory, entry.name))
         .sort();
       expect(files.length).toBeGreaterThanOrEqual(3);
       for (const file of files) {
@@ -869,7 +880,7 @@ describe('OT-V1-1: the telemetry exporter (vertical slice A)', () => {
       }
 
       const traceRecords = readFileSync(
-        path.join(sinkDirectory, 'trace.jsonl'),
+        path.join(fixtureSinkDirectory, 'trace.jsonl'),
         'utf8',
       )
         .split('\n')
@@ -910,6 +921,15 @@ describe('OT-V1-1: the telemetry exporter (vertical slice A)', () => {
       expect({ exitCode: probe.status }).toEqual({ exitCode: 0 });
       const scanned = JSON.parse(probe.stdout) as { violations: unknown[] };
       expect(scanned.violations).toEqual([]);
+
+      // THE ISOLATION PROOF: the fixtures were written into a TEMPORARY
+      // sink, that sink is NOT the REAL repository sink, and the REAL sink
+      // is byte-for-byte unchanged - the lane pollutes the repository sink
+      // with nothing.
+      expect(fixtureSinkDirectory.replace(/\\/g, '/')).not.toMatch(
+        /\/logs\/telemetry$/,
+      );
+      expect(readSinkText(sinkDirectory)).toBe(realSinkTextBefore);
     });
   });
 });

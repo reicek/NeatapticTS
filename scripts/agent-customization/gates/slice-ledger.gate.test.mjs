@@ -79,8 +79,19 @@ import { emitLedgerBlock, SCHEMA_VERSION } from '../../telemetry/telemetry-contr
 import {
   ACTIVATION_MARKER_KEY,
   BUILT_IN_ACTIVATION_MARKER,
+  REFUSED_COUNTER_KEY,
+  SUMMARY_COUNTER_KEY,
+  SUMMARY_FIELDS,
+  SUMMARY_OUTCOMES,
+  SUMMARY_REASONS,
+  SUMMARY_ROOT_KEY as GATE_SUMMARY_ROOT_KEY,
+  VACUITY_REASON,
   checkGateOnlyRules,
   checkSlice,
+  checkSummaries,
+  checkSummaryFields,
+  declaresSliceSummaries,
+  extractSummaryBlocks,
   main,
   measurePreExisting,
   parseArgs,
@@ -100,6 +111,31 @@ const WRITER_RELPATH = 'scripts/telemetry/write-slice-ledger.mjs';
 const PLAN_ID = 'fixture-plan';
 const SLICE_ID = 'OT-V2-9';
 const PRE_EXISTING_SLICE_ID = 'OT-OLD-1';
+const OPEN_SLICE_ID = 'OT-OPEN-1';
+/** The root key of a slice-summary block. */
+const SUMMARY_ROOT_KEY = 'slice_summary';
+
+/**
+ * The valid six-field summary of the fixture slice.
+ *
+ * `slice_id` rides ALONGSIDE the six content fields as the attribution key;
+ * the six content fields are `outcome`, `decisions`, `duration_ms`,
+ * `context_tokens`, `tool_executions` and `evidence`. The `context_tokens`
+ * counter is NULL, so a decision MUST name it and state why it is
+ * unavailable.
+ */
+const VALID_SUMMARY = {
+  slice_id: SLICE_ID,
+  outcome: 'pass',
+  decisions: [
+    'the fixture decision',
+    'the delivered context-token count is UNAVAILABLE with the reason delivered_token_count_unavailable, so it is reported as NULL',
+  ],
+  duration_ms: 1234,
+  context_tokens: null,
+  tool_executions: 7,
+  evidence: ['plans/fixture.plans.md - the closure record'],
+};
 
 /** The temporary workspace of the running lane. */
 let workspace;
@@ -277,6 +313,79 @@ function writeCrlfPlan(sliceIds) {
 function writeLedgerBodies(bodies) {
   const text = bodies.map((body) => fenced(body)).join('\n');
   writeFileSync(workspace.logPath, text, 'utf8');
+}
+
+/**
+ * Writes the companion log: the ledger blocks, the OPTIONAL summary section
+ * and the summary blocks.
+ *
+ * The `## Slice summaries` heading is the OPT-IN TRIGGER of the six-field
+ * summary contract: a companion log that does not declare it is unaffected by
+ * the contract. The declaration must be a REAL heading OUTSIDE every fenced
+ * code block, so `declareSummariesInFence` writes the heading INSIDE a
+ * fenced example - of a language that is NOT yaml - to prove that such a
+ * heading never adopts the contract.
+ *
+ * @param {{ ledgerBodies?: string[], summaryBodies?: string[], declareSummaries?: boolean, declareSummariesInFence?: boolean }} [options] The log options.
+ */
+function writeLog({
+  ledgerBodies = [],
+  summaryBodies = [],
+  declareSummaries = true,
+  declareSummariesInFence = false,
+} = {}) {
+  const parts = [];
+  for (const body of ledgerBodies) parts.push(fenced(body));
+  if (declareSummaries && declareSummariesInFence) {
+    parts.push('```markdown', '## Slice summaries', '', 'The closure blocks follow.', '```', '');
+  } else if (declareSummaries) {
+    parts.push('## Slice summaries', '', 'The closure blocks follow.', '');
+  }
+  for (const body of summaryBodies) parts.push(fenced(body));
+  writeFileSync(workspace.logPath, parts.join('\n'), 'utf8');
+}
+
+/**
+ * Builds the body of a slice-summary block.
+ *
+ * A field whose value is `undefined` is OMITTED from the block, a `null`
+ * value is written as the YAML null, a number is written as a number, a
+ * string is written as a plain scalar and an array is written as a list.
+ *
+ * @param {Record<string, unknown>} fields The fields of the block.
+ * @returns {string} The body.
+ * @example
+ * summaryBody({ slice_id: 'OT-V2-9', outcome: 'pass' });
+ * // => 'slice_summary:\n  slice_id: OT-V2-9\n  outcome: pass'
+ */
+function summaryBody(fields) {
+  const lines = [`${SUMMARY_ROOT_KEY}:`];
+  for (const [key, value] of Object.entries(fields)) {
+    if (value === undefined) continue;
+    if (Array.isArray(value)) {
+      lines.push(`  ${key}:`);
+      for (const entry of value) lines.push(`    - ${entry}`);
+      continue;
+    }
+    lines.push(`  ${key}: ${value}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Writes the fixture tracker whose slices carry the given statuses.
+ *
+ * @param {Array<{ slice_id: string, status: string }>} entries The tracker entries.
+ */
+function writeTrackerWithStatuses(entries) {
+  const body = entries
+    .map((entry) => `  - slice_id: '${entry.slice_id}'\n    status: '${entry.status}'`)
+    .join('\n');
+  writeFileSync(
+    workspace.planPath,
+    ['# Fixture tracker', '', '```yaml', 'slices:', body, '```', ''].join('\n'),
+    'utf8',
+  );
 }
 
 /**
@@ -615,22 +724,6 @@ describe('OT-V2-3: the DONE gate IN PROCESS', () => {
     };
   }
 
-  /**
-   * Writes a tracker whose slices carry the given statuses.
-   *
-   * @param {Array<{ slice_id: string, status: string }>} entries The tracker entries.
-   */
-  function writeTrackerWithStatuses(entries) {
-    const body = entries
-      .map((entry) => `  - slice_id: '${entry.slice_id}'\n    status: '${entry.status}'`)
-      .join('\n');
-    writeFileSync(
-      workspace.planPath,
-      ['# Fixture tracker', '', '```yaml', 'slices:', body, '```', ''].join('\n'),
-      'utf8',
-    );
-  }
-
   it('parses both spellings of every flag', () => {
     expect(parseArgs(['--json', '--plan', 'plans/x.plans.md'])).toEqual({
       plan: 'plans/x.plans.md',
@@ -793,22 +886,20 @@ describe('OT-V2-3: the DONE gate IN PROCESS', () => {
     expect(result.report.pass).toBe(true);
     expect(result.report.checked).toBe(1);
     expect(result.report.in_scope).toEqual([SLICE_ID]);
-    expect(result.report.vacuous).toBe(false);
     expect(result.report.verdict).toBe('VERIFIED');
-    expect(result.report.vacuity_reason).toBeNull();
   });
 
-  it('THE ANTI-VACUITY LANE: a report that checked NOTHING is VACUOUS, never VERIFIED', () => {
+  it('THE ANTI-VACUITY LANE: a report that checked NOTHING is REFUSED, never VERIFIED', () => {
     writeTrackerWithStatuses([{ slice_id: SLICE_ID, status: '[OPEN]' }]);
     writeLedgerBodies([]);
     const result = runInProcess(['--plan', workspace.planPath, '--logs', workspace.logPath]);
-    expect(result.status).toBe(0);
-    expect(result.report.pass).toBe(true);
+    expect(result.status).toBe(1);
+    expect(result.report.pass).toBe(false);
     expect(result.report.checked).toBe(0);
     expect(result.report.in_scope).toEqual([]);
-    expect(result.report.vacuous).toBe(true);
-    expect(result.report.verdict).toBe('VACUOUS');
-    expect(result.report.vacuity_reason).toBe('no-done-slice-in-scope');
+    expect(result.report.verdict).toBe('REFUSED');
+    expect(result.report.failures[0].kind).toBe('no-done-slice-in-scope');
+    expect(result.report.failures[0].slice_id).toBeNull();
   });
 
   it('refuses a DONE slice that holds no ledger at all', () => {
@@ -818,8 +909,7 @@ describe('OT-V2-3: the DONE gate IN PROCESS', () => {
     expect(result.status).toBe(1);
     expect(result.report.pass).toBe(false);
     expect(result.report.failures[0].kind).toBe('missing-ledger');
-    expect(result.report.vacuous).toBe(false);
-    expect(result.report.verdict).toBe('VERIFIED');
+    expect(result.report.verdict).toBe('REFUSED');
   });
 
   it('refuses a companion log that carries an unattributable ledger block', () => {
@@ -863,9 +953,468 @@ describe('OT-V2-3: the DONE gate IN PROCESS', () => {
       '--pre-existing-done',
       SLICE_ID,
     ]);
-    expect(result.status).toBe(0);
     expect(result.report.pre_existing_done).toEqual([SLICE_ID]);
     expect(result.report.checked).toBe(0);
-    expect(result.report.vacuous).toBe(true);
+    // The slice is NEVER demanded a ledger ...
+    expect(result.report.failures.filter((failure) => failure.kind === 'missing-ledger')).toEqual([]);
+    // ... but a gate that checked NOTHING is REFUSED.
+    expect(result.status).toBe(1);
+    expect(result.report.failures[0].kind).toBe('no-done-slice-in-scope');
+  });
+});
+
+/**
+ * THE REGRESSION CONTRACT OF `TR-S2-ledger` (AC-02C, AC-02D).
+ *
+ * TWO DEFECTS ARE PINNED HERE:
+ *
+ *   - R3: the VACUOUS-inside-GREEN path is DELETED. A tracker that carries no
+ *     DONE slice in scope FAILS with the reason `no-done-slice-in-scope`, and
+ *     a report that checked NOTHING can never be green.
+ *   - R7: the six-field summary contract is enforced for every tracker whose
+ *     companion log declares a `## Slice summaries` section, and the gate
+ *     emits exactly the five machine-stable reason tokens.
+ *
+ * EVERY LANE HERE DRIVES THE REAL GATE AS A REAL CHILD PROCESS OVER A REAL
+ * TEMPORARY TRACKER AND A REAL TEMPORARY COMPANION LOG.
+ */
+describe('TR-S2-ledger: the DONE gate refuses a vacuous verdict', () => {
+  it('refuses a tracker that carries no DONE slice: a gate that checked NOTHING is never green', () => {
+    expectGateAvailable();
+    writeTrackerWithStatuses([{ slice_id: SLICE_ID, status: '[OPEN]' }]);
+    writeLedgerBodies([]);
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const report = parseJsonReport(result.output);
+    expect(report?.pass).toBe(false);
+    expect(report?.checked).toBe(0);
+    expect(report?.in_scope).toEqual([]);
+    expect(report?.verdict).toBe('REFUSED');
+    expect(report?.failures?.[0]?.kind).toBe('no-done-slice-in-scope');
+  });
+
+  it('names the vacuity reason in the refusal', () => {
+    expectGateAvailable();
+    writeTrackerWithStatuses([{ slice_id: SLICE_ID, status: '[OPEN]' }]);
+    writeLedgerBodies([]);
+    const result = runGate();
+    expect(result.stderr).toContain('no-done-slice-in-scope');
+  });
+
+  it('refuses a tracker whose only DONE slice closed before the activation marker', () => {
+    expectGateAvailable();
+    writePlan([PRE_EXISTING_SLICE_ID]);
+    writeLedgerBodies([]);
+    const result = runGate([`--pre-existing-done=${PRE_EXISTING_SLICE_ID}`]);
+    expect(result.status).not.toBe(0);
+    expect(parseJsonReport(result.output)?.failures?.[0]?.kind).toBe('no-done-slice-in-scope');
+  });
+
+  it('refuses a tracker that carries no slice at all', () => {
+    expectGateAvailable();
+    writePlan([]);
+    writeLedgerBodies([]);
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    expect(parseJsonReport(result.output)?.failures?.[0]?.kind).toBe('no-done-slice-in-scope');
+  });
+});
+
+describe('TR-S2-ledger: the six-field slice-summary contract', () => {
+  it('accepts a DONE slice whose summary carries the six fields', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody(VALID_SUMMARY)],
+    });
+    const result = runGate();
+    expect(result.status).toBe(0);
+    const report = parseJsonReport(result.output);
+    expect(report?.pass).toBe(true);
+    expect(report?.summary_contract).toBe('enforced');
+    expect(report?.summaries_checked).toBe(1);
+  });
+
+  it('refuses a DONE slice that carries NO summary', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({ ledgerBodies: [blockBody(validBlock())], summaryBodies: [] });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    expect(failures.some((failure) => failure.kind === 'missing-summary')).toBe(true);
+  });
+
+  it('refuses a DUPLICATED summary', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody(VALID_SUMMARY), summaryBody(VALID_SUMMARY)],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    expect(failures.some((failure) => failure.kind === 'duplicate-summary')).toBe(true);
+  });
+
+  it('refuses a MALFORMED summary that declares no slice id', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody({ ...VALID_SUMMARY, slice_id: undefined })],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    expect(failures.some((failure) => failure.kind === 'malformed-summary')).toBe(true);
+  });
+
+  it('refuses a MALFORMED summary that does not parse', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: ['slice_summary:\n  outcome: pass\n   broken: 1'],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    expect(failures.some((failure) => failure.kind === 'malformed-summary')).toBe(true);
+  });
+
+  it('refuses a summary that names a slice the tracker does not carry', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody({ ...VALID_SUMMARY, slice_id: 'OT-NOT-CARRIED' })],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    expect(failures.some((failure) => failure.kind === 'unknown-summary-slice')).toBe(true);
+  });
+
+  it('refuses a summary that misses one of the six fields', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody({ ...VALID_SUMMARY, outcome: undefined })],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    expect(failures.some((failure) => failure.kind === 'incomplete-summary-field')).toBe(true);
+  });
+
+  it('refuses a summary whose outcome is free text', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody({ ...VALID_SUMMARY, outcome: 'the slice went fine' })],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    expect(failures.some((failure) => failure.kind === 'incomplete-summary-field')).toBe(true);
+  });
+
+  it('refuses a summary whose counter is named tool_calls', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [
+        summaryBody({ ...VALID_SUMMARY, tool_executions: undefined, tool_calls: 7 }),
+      ],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    const refusal = failures.find((failure) => failure.kind === 'incomplete-summary-field');
+    expect(refusal?.detail ?? '').toContain('tool_executions');
+  });
+
+  it('accepts a summary whose MEASURED counter is a truthful 0', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody({ ...VALID_SUMMARY, context_tokens: 0 })],
+    });
+    const result = runGate();
+    expect(result.status).toBe(0);
+    const report = parseJsonReport(result.output);
+    expect(report?.pass).toBe(true);
+    expect(report?.summary_contract).toBe('enforced');
+    expect(report?.summaries_checked).toBe(1);
+  });
+
+  it('refuses a summary whose null counter carries NO stated reason', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody({ ...VALID_SUMMARY, decisions: ['the fixture decision'] })],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    const refusal = failures.find((failure) => failure.kind === 'incomplete-summary-field');
+    expect(refusal?.detail ?? '').toContain('context_tokens');
+  });
+
+  it('refuses a summary whose decisions list is EMPTY', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody({ ...VALID_SUMMARY, decisions: [] })],
+    });
+    const result = runGate();
+    expect(result.status).not.toBe(0);
+    const failures = parseJsonReport(result.output)?.failures ?? [];
+    const refusal = failures.find((failure) => failure.kind === 'incomplete-summary-field');
+    expect(refusal?.detail ?? '').toContain('decisions');
+  });
+
+  it('never adopts the contract from a heading that lies INSIDE a fenced code block', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [],
+      declareSummariesInFence: true,
+    });
+    const result = runGate();
+    expect(result.status).toBe(0);
+    const report = parseJsonReport(result.output);
+    expect(report?.summary_contract).toBe('not-declared');
+    expect(report?.summaries_checked).toBe(0);
+  });
+
+  it('never demands a summary of a tracker that declares no ## Slice summaries section', () => {
+    expectGateAvailable();
+    writePlan([SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [],
+      declareSummaries: false,
+    });
+    const result = runGate();
+    expect(result.status).toBe(0);
+    expect(parseJsonReport(result.output)?.summary_contract).toBe('not-declared');
+  });
+
+  it('never demands a summary of a slice that closed before the activation marker', () => {
+    expectGateAvailable();
+    writePlan([PRE_EXISTING_SLICE_ID, SLICE_ID]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [summaryBody(VALID_SUMMARY)],
+    });
+    const result = runGate([`--pre-existing-done=${PRE_EXISTING_SLICE_ID}`]);
+    expect(result.status).toBe(0);
+    expect(parseJsonReport(result.output)?.failures).toEqual([]);
+  });
+
+  it('never refuses a summary of a slice the tracker carries but has not closed', () => {
+    expectGateAvailable();
+    writeTrackerWithStatuses([
+      { slice_id: SLICE_ID, status: '[DONE]' },
+      { slice_id: OPEN_SLICE_ID, status: '[OPEN]' },
+    ]);
+    writeLog({
+      ledgerBodies: [blockBody(validBlock())],
+      summaryBodies: [
+        summaryBody(VALID_SUMMARY),
+        summaryBody({ ...VALID_SUMMARY, slice_id: OPEN_SLICE_ID }),
+      ],
+    });
+    const result = runGate();
+    expect(result.status).toBe(0);
+    expect(parseJsonReport(result.output)?.failures).toEqual([]);
+  });
+});
+
+/**
+ * THE IN-PROCESS SUMMARY CONTRACT (`TR-S2-ledger`).
+ *
+ * These lanes prove the FUNCTIONS the summary verdict is built from: the
+ * extractor, the field checker and the verdict builder. The child-process
+ * lanes above prove the CLI CONTRACT of the same verdict.
+ */
+describe('TR-S2-ledger: the summary contract IN PROCESS', () => {
+  it('extracts the summary blocks of the companion log', () => {
+    const blocks = extractSummaryBlocks(
+      ['```yaml', 'slice_summary:', `  slice_id: ${SLICE_ID}`, '  outcome: pass', '```', ''].join(
+        '\n',
+      ),
+    );
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].block?.slice_id).toBe(SLICE_ID);
+    expect(blocks[0].error).toBeNull();
+  });
+
+  it('reports an unreadable summary block instead of dropping it', () => {
+    const broken = extractSummaryBlocks(fenced('slice_summary:\n  outcome: pass\n   broken: 1'));
+    expect(broken).toHaveLength(1);
+    expect(broken[0].block).toBeNull();
+    expect(broken[0].error).toContain('unexpected indentation');
+    const empty = extractSummaryBlocks(fenced('slice_summary:'));
+    expect(empty).toHaveLength(1);
+    expect(empty[0].block).toBeNull();
+    expect(empty[0].error).toContain('mapping');
+  });
+
+  it('ignores a block that is not a summary block', () => {
+    expect(extractSummaryBlocks(fenced('telemetry_ledger:\n  slice_id: x'))).toEqual([]);
+  });
+
+  it('tells whether the companion log DECLARES the summary section', () => {
+    expect(declaresSliceSummaries('## Slice summaries\n')).toBe(true);
+    expect(declaresSliceSummaries('### Slice summaries\n')).toBe(true);
+    expect(declaresSliceSummaries('## Slice summary\n')).toBe(false);
+    expect(declaresSliceSummaries('## Other sections\n')).toBe(false);
+    expect(declaresSliceSummaries('')).toBe(false);
+  });
+
+  it('never adopts the contract from a heading that lies INSIDE a fenced code block', () => {
+    expect(declaresSliceSummaries('```\n## Slice summaries\n```\n')).toBe(false);
+    expect(declaresSliceSummaries('```md\n## Slice summaries\n```\n')).toBe(false);
+    expect(declaresSliceSummaries('```yaml\n## Slice summaries\n```\n')).toBe(false);
+    expect(declaresSliceSummaries('```markdown\n## Slice summaries\n```\n')).toBe(false);
+    expect(declaresSliceSummaries('~~~\n## Slice summaries\n~~~\n')).toBe(false);
+    expect(declaresSliceSummaries('```\n## Slice summaries\n```\n## Slice summaries\n')).toBe(true);
+    expect(declaresSliceSummaries('## Slice summaries\n```md\n## Slice summaries\n```\n')).toBe(true);
+  });
+
+  it('accepts a summary that carries the six fields', () => {
+    expect(checkSummaryFields(VALID_SUMMARY)).toEqual([]);
+    expect(checkSummaryFields({ ...VALID_SUMMARY, evidence: 'gate id slice-ledger' })).toEqual([]);
+  });
+
+  it('accepts a MEASURED 0 and refuses a negative or a fractional counter', () => {
+    expect(checkSummaryFields({ ...VALID_SUMMARY, context_tokens: 0 })).toEqual([]);
+    expect(checkSummaryFields({ ...VALID_SUMMARY, duration_ms: 0 })).toEqual([]);
+    expect(checkSummaryFields({ ...VALID_SUMMARY, tool_executions: 0 })).toEqual([]);
+    const negative = checkSummaryFields({ ...VALID_SUMMARY, tool_executions: -1 });
+    expect(negative.some((reason) => reason.includes('tool_executions'))).toBe(true);
+    const fractional = checkSummaryFields({ ...VALID_SUMMARY, duration_ms: 1.5 });
+    expect(fractional.some((reason) => reason.includes('duration_ms'))).toBe(true);
+  });
+
+  it('refuses an EMPTY or a NULL decisions list', () => {
+    const empty = checkSummaryFields({ ...VALID_SUMMARY, decisions: [] });
+    expect(empty.some((reason) => reason.includes('decisions'))).toBe(true);
+    const nullList = checkSummaryFields({ ...VALID_SUMMARY, decisions: null });
+    expect(nullList.some((reason) => reason.includes('decisions'))).toBe(true);
+    const blank = checkSummaryFields({ ...VALID_SUMMARY, decisions: ['   '] });
+    expect(blank.some((reason) => reason.includes('decisions'))).toBe(true);
+  });
+
+  it('refuses a null counter that no decision names and explains', () => {
+    const unnamed = checkSummaryFields({ ...VALID_SUMMARY, decisions: ['the fixture decision'] });
+    expect(unnamed.some((reason) => reason.includes('context_tokens'))).toBe(true);
+    const unexplained = checkSummaryFields({
+      ...VALID_SUMMARY,
+      decisions: ['the context_tokens counter is skipped in this slice'],
+    });
+    expect(unexplained.some((reason) => reason.includes('context_tokens'))).toBe(true);
+  });
+
+  it('refuses a missing, an invalid and a misnamed field', () => {
+    const missing = checkSummaryFields({ ...VALID_SUMMARY, outcome: undefined });
+    expect(missing.some((reason) => reason.includes('outcome'))).toBe(true);
+    const freeText = checkSummaryFields({ ...VALID_SUMMARY, outcome: 'the slice went fine' });
+    expect(freeText.some((reason) => reason.includes('outcome'))).toBe(true);
+    const misnamed = checkSummaryFields({
+      ...VALID_SUMMARY,
+      tool_executions: undefined,
+      tool_calls: 3,
+    });
+    expect(misnamed.some((reason) => reason.includes('tool_executions'))).toBe(true);
+    const noEvidence = checkSummaryFields({ ...VALID_SUMMARY, evidence: undefined });
+    expect(noEvidence.some((reason) => reason.includes('evidence'))).toBe(true);
+    const emptyEvidence = checkSummaryFields({ ...VALID_SUMMARY, evidence: [] });
+    expect(emptyEvidence.some((reason) => reason.includes('evidence'))).toBe(true);
+    const noDecisions = checkSummaryFields({ ...VALID_SUMMARY, decisions: undefined });
+    expect(noDecisions.some((reason) => reason.includes('decisions'))).toBe(true);
+  });
+
+  it('accepts one valid summary of an in-scope slice', () => {
+    const verdict = checkSummaries({
+      requiredSliceIds: [SLICE_ID],
+      trackerSliceIds: [SLICE_ID],
+      summaryBlocks: extractSummaryBlocks(fenced(summaryBody(VALID_SUMMARY))),
+    });
+    expect(verdict.failures).toEqual([]);
+    expect(verdict.checked).toBe(1);
+  });
+
+  it('refuses a missing, a duplicated, a malformed and an unknown summary', () => {
+    const valid = summaryBody(VALID_SUMMARY);
+    const unknown = checkSummaries({
+      requiredSliceIds: [SLICE_ID],
+      trackerSliceIds: [SLICE_ID],
+      summaryBlocks: extractSummaryBlocks(
+        fenced(summaryBody({ ...VALID_SUMMARY, slice_id: 'OT-NOT-CARRIED' })),
+      ),
+    });
+    expect(unknown.failures.map((failure) => failure.kind)).toContain('unknown-summary-slice');
+    expect(unknown.failures.map((failure) => failure.kind)).toContain('missing-summary');
+    expect(unknown.checked).toBe(0);
+
+    const duplicated = checkSummaries({
+      requiredSliceIds: [SLICE_ID],
+      trackerSliceIds: [SLICE_ID],
+      summaryBlocks: extractSummaryBlocks([fenced(valid), fenced(valid)].join('\n')),
+    });
+    expect(duplicated.failures.map((failure) => failure.kind)).toContain('duplicate-summary');
+
+    const malformed = checkSummaries({
+      requiredSliceIds: [SLICE_ID],
+      trackerSliceIds: [SLICE_ID],
+      summaryBlocks: extractSummaryBlocks(fenced('slice_summary:\n  outcome: pass\n   broken: 1')),
+    });
+    expect(malformed.failures.map((failure) => failure.kind)).toContain('malformed-summary');
+
+    const incomplete = checkSummaries({
+      requiredSliceIds: [SLICE_ID],
+      trackerSliceIds: [SLICE_ID],
+      summaryBlocks: extractSummaryBlocks(
+        fenced(summaryBody({ ...VALID_SUMMARY, evidence: undefined })),
+      ),
+    });
+    expect(incomplete.failures.map((failure) => failure.kind)).toContain('incomplete-summary-field');
+    expect(incomplete.checked).toBe(0);
+  });
+
+  it('publishes exactly the five machine-stable summary reasons', () => {
+    expect(SUMMARY_REASONS).toEqual([
+      'missing-summary',
+      'duplicate-summary',
+      'malformed-summary',
+      'unknown-summary-slice',
+      'incomplete-summary-field',
+    ]);
+    expect(SUMMARY_FIELDS).toEqual([
+      'outcome',
+      'decisions',
+      'duration_ms',
+      'context_tokens',
+      'tool_executions',
+      'evidence',
+    ]);
+    expect(SUMMARY_OUTCOMES).toEqual(['pass', 'fail', 'partial', 'skipped']);
+    expect(SUMMARY_COUNTER_KEY).toBe('tool_executions');
+    expect(REFUSED_COUNTER_KEY).toBe('tool_calls');
+    expect(VACUITY_REASON).toBe('no-done-slice-in-scope');
+    expect(GATE_SUMMARY_ROOT_KEY).toBe(SUMMARY_ROOT_KEY);
   });
 });

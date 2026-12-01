@@ -7,13 +7,21 @@
  */
 import { jest } from '@jest/globals';
 import assert from 'node:assert/strict';
+import * as realFs from 'node:fs';
 import path from 'node:path';
+
+import { defaultDatabasePath } from '../../../rag-index/init-schema.mjs';
 
 const REPO_ROOT = path.resolve();
 const SERVER_PATH = path.resolve(
   REPO_ROOT,
   'scripts/agent-customization/mcp/neataptic-gate-mcp.mjs',
 );
+const SMOKE_GATE_PATH = path.resolve(
+  REPO_ROOT,
+  'scripts/agent-customization/gates/cortex-mcp-smoke.mjs',
+);
+const LOCAL_INDEX_PATH = path.resolve(defaultDatabasePath);
 const UTILS_PATH = './mcp-utils.mjs';
 
 async function loadUtils() {
@@ -67,6 +75,27 @@ async function buildMockServer(overrides = {}) {
       throw new Error(`Unexpected mock method: ${request.method}`);
     },
   };
+}
+
+/**
+ * Look up an environment variable by name, ignoring case.
+ *
+ * Environment variable NAMES are case-insensitive on Windows, but
+ * `process.env` preserves the casing of the key as it was defined (`Path`
+ * instead of `PATH`), so an assertion about a named variable must not assume
+ * the canonical casing.
+ *
+ * @param {Record<string, string | undefined>} env - Environment to search.
+ * @param {string} name - Variable name to find, matched case-insensitively.
+ * @returns {string | undefined} The value, or `undefined` when the name is
+ *   absent from the environment.
+ */
+function lookupEnvValue(env, name) {
+  const target = name.toUpperCase();
+  const key = Object.keys(env).find(
+    (candidate) => candidate.toUpperCase() === target,
+  );
+  return key === undefined ? undefined : env[key];
 }
 
 describe('neataptic-gate-mcp native-ESM coverage', () => {
@@ -465,5 +494,219 @@ describe('neataptic-gate-mcp native-ESM coverage', () => {
       errorSpy.mockRestore();
       process.exitCode = originalExitCode ?? 0;
     }
+  });
+});
+
+describe('buildSanitizedEnv', () => {
+  it('drops every TURSO_* entry whatever its case and keeps the rest', async () => {
+    const { buildSanitizedEnv } = await loadServer();
+    const sanitized = buildSanitizedEnv({
+      PATH: '/usr/bin',
+      TURSO_DATABASE_URL: 'libsql://db.turso.io',
+      turso_auth_token: 'token',
+      Turso_Sync_Url: 'libsql://sync.turso.io',
+      NEATAPTIC_MODE: 'test',
+    });
+
+    assert.deepEqual(Object.keys(sanitized).toSorted(), [
+      'NEATAPTIC_MODE',
+      'PATH',
+    ]);
+  });
+
+  it('skips entries whose value is undefined', async () => {
+    const { buildSanitizedEnv } = await loadServer();
+    const sanitized = buildSanitizedEnv({ PATH: '/usr/bin', EMPTY: undefined });
+
+    assert.deepEqual(sanitized, { PATH: '/usr/bin' });
+  });
+});
+
+describe('run_gate_check child environment', () => {
+  it('spawns the gate child without any TURSO_* variable', async () => {
+    const spawnSyncMock = jest.fn(() => ({
+      stdout: JSON.stringify({
+        pass: true,
+        evidence: {},
+        fixHint: null,
+        owner: 'test-owner',
+      }),
+      stderr: '',
+      status: 0,
+    }));
+    jest.unstable_mockModule('node:child_process', () => ({
+      spawn: jest.fn(),
+      spawnSync: spawnSyncMock,
+    }));
+    jest.resetModules();
+
+    const originalDatabaseUrl = process.env.TURSO_DATABASE_URL;
+    process.env.TURSO_DATABASE_URL = 'libsql://ambient.turso.io';
+    try {
+      const { createGateTools } = await loadServer();
+      const tools = createGateTools();
+      const runGate = tools.find((tool) => tool.name === 'run_gate_check');
+      await runGate.handler({ gate: 'learning-event' });
+
+      const spawnOptions = spawnSyncMock.mock.calls[0][2];
+      const tursoKeys = Object.keys(spawnOptions.env).filter((key) =>
+        key.toUpperCase().startsWith('TURSO_'),
+      );
+      const survivingKey = Object.keys(process.env).find(
+        (key) => !key.toUpperCase().startsWith('TURSO_'),
+      );
+
+      assert.deepEqual(tursoKeys, []);
+      assert.equal(spawnOptions.env[survivingKey], process.env[survivingKey]);
+    } finally {
+      if (originalDatabaseUrl === undefined) {
+        delete process.env.TURSO_DATABASE_URL;
+      } else {
+        process.env.TURSO_DATABASE_URL = originalDatabaseUrl;
+      }
+    }
+  });
+
+  it('keeps PATH, SystemRoot, PATHEXT, and TEMP in the spawn environment', async () => {
+    const spawnSyncMock = jest.fn(() => ({
+      stdout: JSON.stringify({
+        pass: true,
+        evidence: {},
+        fixHint: null,
+        owner: 'test-owner',
+      }),
+      stderr: '',
+      status: 0,
+    }));
+    jest.unstable_mockModule('node:child_process', () => ({
+      spawn: jest.fn(),
+      spawnSync: spawnSyncMock,
+    }));
+    jest.resetModules();
+
+    try {
+      const { createGateTools } = await loadServer();
+      const tools = createGateTools();
+      const runGate = tools.find((tool) => tool.name === 'run_gate_check');
+      await runGate.handler({ gate: 'learning-event' });
+
+      const spawnEnv = spawnSyncMock.mock.calls[0][2].env;
+      const requiredNames = ['PATH', 'SystemRoot', 'PATHEXT', 'TEMP'];
+      const ambientNames = requiredNames.filter(
+        (name) => lookupEnvValue(process.env, name) !== undefined,
+      );
+      const droppedNames = ambientNames.filter(
+        (name) =>
+          lookupEnvValue(spawnEnv, name) !== lookupEnvValue(process.env, name),
+      );
+
+      assert.deepEqual(droppedNames, []);
+      assert.notEqual(lookupEnvValue(spawnEnv, 'PATH'), undefined);
+    } finally {
+      jest.unstable_mockModule('node:child_process', () => ({
+        spawn: jest.fn(),
+        spawnSync: () => {
+          throw new Error('restore real child_process in next test');
+        },
+      }));
+    }
+  });
+});
+
+describe('cortex-mcp-smoke ambient TURSO_* isolation', () => {
+  const originalDatabaseUrl = process.env.TURSO_DATABASE_URL;
+  let serverDatabasePaths;
+
+  beforeEach(() => {
+    serverDatabasePaths = [];
+
+    jest.unstable_mockModule('node:child_process', () => ({
+      spawn: jest.fn(),
+      spawnSync: jest.fn(() => ({ stdout: '{}', stderr: '', status: 0 })),
+    }));
+    jest.unstable_mockModule('node:fs', () => ({
+      ...realFs,
+      existsSync: () => true,
+      statSync: () => ({ size: 100 }),
+    }));
+    jest.unstable_mockModule('../../mcp-semantic/repo-cortex-mcp.mjs', () => ({
+      createRepoCortexMcpServer: (options) => {
+        serverDatabasePaths.push(options.databasePath);
+        return {
+          async dispatch(request) {
+            if (request.params?.name === 'index_stats') {
+              return {
+                isError: false,
+                structuredContent: { total_chunks: 23_597 },
+              };
+            }
+            return {
+              isError: false,
+              structuredContent: { results: [{ id: 'chunk-1' }] },
+            };
+          },
+        };
+      },
+    }));
+    jest.resetModules();
+    process.env.TURSO_DATABASE_URL = 'libsql://ambient.turso.io';
+  });
+
+  afterEach(() => {
+    if (originalDatabaseUrl === undefined) {
+      delete process.env.TURSO_DATABASE_URL;
+    } else {
+      process.env.TURSO_DATABASE_URL = originalDatabaseUrl;
+    }
+  });
+
+  it('resolves the local default index instead of the ambient TURSO_DATABASE_URL', async () => {
+    const { runCortexMcpSmoke } = await import('../gates/cortex-mcp-smoke.mjs');
+    const result = await runCortexMcpSmoke({});
+
+    assert.equal(result.pass, true);
+    assert.equal(result.evidence.databasePath, LOCAL_INDEX_PATH);
+    assert.deepEqual(serverDatabasePaths, [LOCAL_INDEX_PATH]);
+  });
+
+  it('treats an empty databasePath override as absent and resolves the local default index', async () => {
+    const { runCortexMcpSmoke } = await import('../gates/cortex-mcp-smoke.mjs');
+    const result = await runCortexMcpSmoke({ databasePath: '' });
+
+    assert.equal(result.evidence.databasePath, LOCAL_INDEX_PATH);
+    assert.deepEqual(serverDatabasePaths, [LOCAL_INDEX_PATH]);
+  });
+
+  it('treats a non-string databasePath override as absent and resolves the local default index', async () => {
+    const { runCortexMcpSmoke } = await import('../gates/cortex-mcp-smoke.mjs');
+    const result = await runCortexMcpSmoke({ databasePath: 42 });
+
+    assert.equal(result.pass, true);
+    assert.equal(result.evidence.databasePath, LOCAL_INDEX_PATH);
+    assert.deepEqual(serverDatabasePaths, [LOCAL_INDEX_PATH]);
+  });
+
+  it('falls back to the local default index for an empty --databasePath override', async () => {
+    const logs = [];
+    const originalLog = console.log;
+    const originalArgv = process.argv;
+    console.log = (...args) => logs.push(args.map(String).join(' '));
+    try {
+      process.argv = [
+        process.execPath,
+        SMOKE_GATE_PATH,
+        '--json',
+        '--databasePath=',
+      ];
+      jest.resetModules();
+      await import('../gates/cortex-mcp-smoke.mjs');
+    } finally {
+      process.argv = originalArgv;
+      console.log = originalLog;
+    }
+
+    const report = JSON.parse(logs[0]);
+    assert.equal(report.pass, true);
+    assert.equal(report.evidence.databasePath, LOCAL_INDEX_PATH);
   });
 });

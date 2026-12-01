@@ -297,6 +297,37 @@ const SLIDING_SEAM_FRAME_COUNT = 120;
 const SLIDING_SEAM_FRAME_STEP_MS = 1000 / 60;
 
 /**
+ * The race clock (s) at which the countdown opens its GO phase.
+ *
+ * WHY THE SAME CONSTANT AS THE HUD LAW: the countdown phases are
+ * `three` [0, 0.3), `two` [0.3, 0.6), `one` [0.6, 0.9), `go` [0.9, 2.1),
+ * so 0.9 s of race clock is the boundary the HOLD-until-GO gate opens on.
+ */
+const COUNTDOWN_GO_BOUNDARY_S = 0.9;
+
+/**
+ * The number of driven frames the countdown-resume probe releases.
+ *
+ * WHY 150 FRAMES: the probe drives ONE simulation tick per frame, so the
+ * race clock advances by 1/60 s per frame - 150 frames carry the clock to
+ * 2.5 s, comfortably past the 0.9 s GO boundary AND past the 2.1 s end of
+ * the countdown.
+ */
+const RESUME_CONTRACT_FRAME_COUNT = 150;
+
+/**
+ * The rAF implementation the resume probe replaces (restored after each
+ * test).
+ */
+const ORIGINAL_REQUEST_ANIMATION_FRAME = window.requestAnimationFrame;
+
+/**
+ * The cancel-rAF implementation the resume probe replaces (restored after
+ * each test).
+ */
+const ORIGINAL_CANCEL_ANIMATION_FRAME = window.cancelAnimationFrame;
+
+/**
  * Reserved host DOM id the batch 94 handoff gives to the HUD container
  * (spec section 10.2; `neatracing-hud-output` in the host shell and both
  * mount factories). RED note: index.html does not reserve it yet.
@@ -1515,5 +1546,139 @@ describe('Neat Racing adaptive-quality controller wiring (Phase-3 Step-01, P3-S1
       /INITIAL_BAG_BLOOM_ENABLED\s*(:\s*boolean\s*)?=\s*true/,
     );
     expect(composerSource).toMatch(/NEATRACING_ADAPTIVE_QUALITY_STAGES/);
+  });
+});
+
+/**
+ * The COUNTDOWN RESUME contract at the worker handoff (P5-S27A-red,
+ * AC-106-R3).
+ *
+ * THE GAP THIS CONTRACT LOCKS: the HOLD-until-GO gate must HOLD the human
+ * throttle while the countdown counts AND RELEASE it at GO, so the race
+ * really starts. The first two R3 contracts are NON-VACUITY locks: they
+ * fail if the gate never releases (the countdown would hold the car on the
+ * grid forever) or if the simulation stays stopped after GO.
+ *
+ * WHY THE REAL WORKER: this block keeps the REAL simulation worker session
+ * (only `advanceFrameSteps` is mocked, so the worker releases exactly ONE
+ * fixed-timestep tick per driven frame) and replaces the HUD with a
+ * CAPTURING double, so the published race clock and the human car's speed
+ * are observable through the HUD seam the host already owns.
+ *
+ * WHY THE BOOT MIRRORS THE WIRING BLOCK: the boot path needs the live
+ * WebGL2 init fixture, the warmup result, the 1280x720 renderer size and
+ * the manual race mode, or the drive loop never reaches the worker.
+ */
+describe('the countdown resume at the worker handoff (P5-S27A-red, AC-106-R3)', () => {
+  /** The HUD states the boot published, in frame order. */
+  let hudUpdates: Array<Parameters<NeatRacingHud['update']>[0]>;
+  /** RAF callbacks captured from the boot loop; tests drive them manually. */
+  let scheduledRafCallbacks: FrameRequestCallback[];
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+
+    // Live-branch doubles: the boot path sees a WebGL2 context and a fixed
+    // 1280x720 letterbox result regardless of the jsdom host capabilities.
+    mockedInitRenderingContext.mockReturnValue(
+      createLiveInitResultFixture().result,
+    );
+    mockedRunShaderWarmup.mockReturnValue({
+      warmedProgramCount: 0,
+      offscreenDrawCount: 0,
+    });
+    mockedUpdateFullWindowRendererSize.mockReturnValue({
+      width: 1280,
+      height: 720,
+    });
+    // ONE simulation tick per frame: the REAL worker then advances the
+    // race clock by exactly one fixed timestep (1/60 s) per driven frame.
+    mockedAdvanceFrameSteps.mockReturnValue(1);
+    // The manual race mode keeps the HUMAN lane on the human keyboard
+    // sample (the AI lane needs an injected controller).
+    mockedCreateRaceModeSelector.mockReturnValue(createInertRaceModeSelector());
+
+    // The CAPTURING HUD double: the published race clock and the human
+    // car's speed become observable through the HUD seam.
+    hudUpdates = [];
+    mockedCreateHud.mockReturnValue({
+      ...createInertHud(),
+      update: (state): void => {
+        hudUpdates.push(state);
+      },
+    });
+
+    // Replace the jsdom RAF implementation with a capturing stub so the
+    // boot loop's frames are driven manually instead of by timers.
+    scheduledRafCallbacks = [];
+    window.requestAnimationFrame = (callback: FrameRequestCallback): number => {
+      scheduledRafCallbacks.push(callback);
+      return scheduledRafCallbacks.length;
+    };
+
+    resetHostShell();
+  });
+
+  afterEach(() => {
+    window.requestAnimationFrame = ORIGINAL_REQUEST_ANIMATION_FRAME;
+    window.cancelAnimationFrame = ORIGINAL_CANCEL_ANIMATION_FRAME;
+    resetHostShell();
+  });
+
+  it('releases the human throttle at GO and keeps the simulation advancing after the countdown', () => {
+    // Arrange: the demo boots against the REAL simulation worker session
+    // and the UP key is held for the whole probe.
+    getBootStart()('neatracing-output');
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { code: 'ArrowUp', cancelable: true }),
+    );
+
+    // Act: drive the probe frames and record the published race clock and
+    // the human car's speed after EVERY frame (frames without a HUD update
+    // yet are skipped).
+    const samples: Array<{ elapsedS: number; speed: number }> = [];
+    for (let frame = 0; frame < RESUME_CONTRACT_FRAME_COUNT; frame += 1) {
+      scheduledRafCallbacks[frame]?.(
+        DRIVEN_FRAME_TIMESTAMP_MS + frame * SLIDING_SEAM_FRAME_STEP_MS,
+      );
+      const update = hudUpdates.at(-1);
+      if (update === undefined) {
+        continue;
+      }
+      samples.push({
+        elapsedS: update.raceState.elapsedS,
+        speed: update.speedUnitsPerS,
+      });
+    }
+    const lastClockS = samples.at(-1)?.elapsedS ?? Number.NaN;
+    const countingWindowSpeeds = samples
+      .filter((sample) => sample.elapsedS < COUNTDOWN_GO_BOUNDARY_S)
+      .map((sample) => sample.speed);
+    const postGoSamples = samples.filter(
+      (sample) => sample.elapsedS >= COUNTDOWN_GO_BOUNDARY_S,
+    );
+    const postGoSpeeds = postGoSamples.map((sample) => sample.speed);
+    const firstPostGoClockS = postGoSamples[0]?.elapsedS ?? Number.NaN;
+
+    // Assert 1: the race clock ADVANCED past the GO boundary - the
+    // countdown really completed against the REAL worker.
+    expect(lastClockS).toBeGreaterThan(COUNTDOWN_GO_BOUNDARY_S);
+
+    // Assert 2: while the clock was inside the counting window the human
+    // car did NOT move - the HOLD still applies. (An EMPTY window makes
+    // `Math.max()` answer -Infinity, so the clause can never pass
+    // vacuously.)
+    expect(Math.max(...countingWindowSpeeds)).toBe(0);
+
+    // Assert 3: after the clock crossed the GO boundary the car DID
+    // accelerate AND the clock kept advancing past that crossing - the
+    // simulation resumes instead of staying stopped.
+    expect({
+      carAcceleratedAfterGo: Math.max(...postGoSpeeds) > 0,
+      clockKeptAdvancing: lastClockS > firstPostGoClockS,
+    }).toEqual({
+      carAcceleratedAfterGo: true,
+      clockKeptAdvancing: true,
+    });
   });
 });

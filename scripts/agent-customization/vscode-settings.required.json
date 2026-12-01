@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "settings_path": ".vscode/settings.json",
+  "description": "The REQUIRED VS Code settings contract of this repository. The local `.vscode/settings.json` is git-ignored (`.gitignore` ignores `/.vscode/*` except `/.vscode/mcp.json`), so this TRACKED baseline is the reviewable source of truth for the settings the repository depends on. `required` keys carry the exact value the local settings must hold; `guarded` keys carry a FORBIDDEN value that the validator refuses to write and reports as a hard failure.",
+  "required": {
+    "chat.subagents.allowInvocationsFromSubagents": true
+  },
+  "guarded": {
+    "python.terminal.useEnvFile": {
+      "forbidden_value": true,
+      "safe_value": false,
+      "reason": "the ambient `.env` carries TURSO_DATABASE_URL / TURSO_SYNC_URL / TURSO_AUTH_TOKEN and is the ORIGIN of the inherited terminal environment that breaks the native libsql client (Windows error 123); the terminal must not load it"
+    }
+  }
+}

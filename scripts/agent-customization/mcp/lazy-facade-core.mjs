@@ -25,6 +25,7 @@ import {
   parseMcpCliArgs,
   runStdioMcpServer,
 } from './mcp-utils.mjs';
+import { buildSanitizedEnv } from '../mcp-env.mjs';
 
 /**
  * Build a single-router lazy-load facade for a single MCP server.
@@ -37,9 +38,12 @@ import {
  * @param {string} config.defaultSnapshotPath - Default absolute path to the static tool snapshot JSON.
  * @param {string[]} config.defaultSpawnCommand - Default command/argv used to spawn the real server.
  * @param {Record<string, string>} [config.defaultEnv] - Extra environment variables merged into `process.env` for the child.
+ *   Every `TURSO_*` entry is stripped from the merged result whatever its case, so a
+ *   polluted ambient environment never reaches the spawned server.
  * @param {string} [config.snapshotPath] - Optional override for `defaultSnapshotPath`.
  * @param {string[]} [config.spawnCommand] - Optional override for `defaultSpawnCommand`.
  * @param {Record<string, string>} [config.env] - Optional env overrides applied on top of `defaultEnv`.
+ *   These are sanitized as well: a `TURSO_*` key supplied here is dropped, not forwarded.
  * @param {Array<{ name: string, description: string, inputSchema?: Record<string, unknown>, annotations?: Record<string, unknown>, handler: (argumentsObject: Record<string, unknown>) => Promise<unknown> | unknown }>} [config.localTools=[]] - Additional tools served locally by the facade alongside the router tool.
  * @param {'single-tool'|'native'} [config.routingMode='single-tool'] - How the router tool forwards calls.
  *   `single-tool` wraps every operation as a `tools/call` to the real server's
@@ -560,7 +564,7 @@ function createChildTransport({ spawnCommand, env, repoRoot }) {
           {
             cwd: repoRoot,
             stdio: ['pipe', 'pipe', 'pipe'],
-            env: { ...process.env, ...env },
+            env: buildSanitizedEnv({ ...process.env, ...env }),
             shell: command.shell,
           },
         );

@@ -46171,3 +46171,318 @@ CURRENT BOUNDARY — [SUPERSEDED 2026-11-12 by the batch-175 boundary and 2026-1
 - **The RAG rebuild:** `node rag-index/build-index.mjs --files=plans/neatracing-voxel-racer.plans.md --files=plans/neatracing-voxel-racer.logs.md --files=plans/README.md --files=plans/Roadmap.md` (2,720 CHUNKS) FOLLOWED BY `node rag-index/embed-index.mjs` OVER THE SAME FOUR PATHS (2,720 EMBEDDINGS, MODEL `all-MiniLM-L6-v2`), THEN `node scripts/agent-customization/gates/cortex-index.gate.mjs --json` -> **pass: true, index_fresh: true, EVERY FAMILY FRESH, stalePaths: [] FOR THE `plan` AND `completed-plan` FAMILIES AND FOR ALL OTHERS**.
 - **The durable next boundary (UNCHANGED BY THIS PASS):** THE TRACKER-ONLY `01-planning` **AUTHOR** PASS THAT APPLIES THE SIX-EDIT CLAUSE-7 AMENDMENT TO THE STEP-30 PACKET (FIRST-TICK SEEDING; THE USER CHANNEL ONLY; THE DRIFT-LAW INPUT PLUS THE AC-091 SUPERSESSION; THE COUPLED FIRST-TICK ASSERTIONS PLUS THE RE-PIN POSTURE; THE CHATTER-BAND HOME PLUS THE MEASURED WINDOW; THE AI-LANE VALIDATION COMMAND), THEN A **FRESH** `01-planning` VERIFICATION INSTANCE THAT RE-RUNS THE ONE CONSOLIDATED `slice-advancement` GATE, AND ONLY A `green-light: true` VERDICT THERE UNBLOCKS `04-implementing` FOR `P5-S30-repin`. THE PAUSE IS UNCHANGED AND NO LANE IS AUTHORIZED.
 - **Disclosures:** (1) THE CONSOLIDATED GATE PASSED AT **TRIVIAL** SEVERITY BECAUSE ALL FOUR CHANGED FILES ARE `.md` — A LATER FULL-SEVERITY `P5-S30-repin` ROUND IS **NOT** FALSELY EXEMPTED, BECAUSE NO `severity: TRIVIAL` MARKER WAS ADDED TO THE PLAN; (2) THE VERDICT INDEX IS A COMPACT **INDEX** OF THE MARKERS THAT ALREADY EXISTED IN THE ARCHIVED ROWS, NOT A NEW VERDICT, AND IT STATES EXPLICITLY THAT `P5-S30-repin` HAS NO GREEN LIGHT; (3) THE `plan-readiness` GATE STILL REPORTS A `green-light: true` BECAUSE IT SCANS THE WHOLE EVIDENCE SECTION — THAT IS THE UNFIXED W-1 SCOPING DEFECT, WHICH IS STILL OPEN AND STILL ROUTED TO `00-helping`; (4) THE PLAN-SYNC VALIDATOR PASSED BECAUSE THE README AND THE ROADMAP STILL CARRY THE LITERAL `[WIP]` TOKEN; (5) THE PLAN AND THE LOG ARE BOTH LF-ONLY WITH NO BOM; (6) THE PRE-RESTRUCTURE BYTES ARE THE ONLY RESTORE NET AND WERE COPIED TO THE TEMP BACKUP BEFORE THE WRITE.
+
+# ===== EVIDENCE BATCH 189 — THE STEP-27A CLOSURE, THE PLAN-SIDE COMPRESSION AND THE STEP-30 RE-BOUNDARY (2026-11-28, `07-logging` (Tier 1) — TRACKER-ONLY) =====
+
+## A. THE DIRECTIVE, THE SCOPE AND THE BOUNDARY OF THIS PASS
+
+**THE DIRECTIVE (verbatim):** "Execute Step 27A logging closure and compression. Load context via Cortex MCP / get_slice_context with slice ID P5-S27A-green."
+
+**THE CONTEXT LOAD (the first act, before any write):** `neataptic-workflow-mcp-get_slice_context` with `slice_id: 'P5-S27A-green'` — PLAN `plans/neatracing-voxel-racer.plans.md`, PHASE 5 `[WIP]`, STEP 27A `[WIP]`, GOAL `green-testing`, `tdd_sequence: red-green`, `expansion: slices`, SEVERITY TRIVIAL (THE SLICE'S FILE SET IS TRACKER-ONLY). THE STEP-27A SLICES AT LOAD TIME: `P5-S27A-red` `[DONE]`, `P5-S27A-overlay` `[DONE]` (TWO Tier-3 APPROVE VERDICTS), `P5-S27A-green` `[WIP]` (THE ONE BARE-`[WIP]` SLICE).
+
+**WHAT THIS PASS DID:** (1) THE STEP-27A CLOSURE FLIP; (2) THE PLAN-SIDE COMPRESSION OF THE STEP-27A PACKET AND PROSE INTO THIS SAME-BOUNDARY LOG; (3) THE TRACKER-SURFACE REFRESH (`## Current state`, THE PHASE-5 SURFACES, `## Latest validation evidence`, `## Handoff query`); (4) THE INDEX-SURFACE REFRESH (`plans/README.md`, `plans/Roadmap.md`); (5) THE LEAN TELEMETRY REVIEW; (6) THE PLAN-LEVEL GATE ROUND; (7) THE CORTEX RE-INDEX AND ITS FRESHNESS PROOF.
+
+**WHAT THIS PASS DID NOT DO, BY MANDATE:** NO RACER PRODUCTION OR TEST BYTE, NO SPEC, BUNDLE OR GENERATED-DOC BYTE, NO `jest`, NO `tsc`, NO `build`, NO `lint`, NO BROWSER/CHROME, NO FPS ASSERTION, NO CODE-LEVEL VALIDATION GATE, NO MUTATING GIT COMMAND, NO ARCHIVE TO `plans/completed/`. THE WORKSTREAM IS **NOT** TERMINALLY CLOSED — STEPS 30, 30A, 31 AND 32 REMAIN OPEN — SO THE PLAN STAYS IN `plans/` AND THE ARCHIVE-TRIO RULE IS NOT TRIGGERED. EVERY VALIDATION NUMBER IN SECTION E WAS **OBSERVED BY THE UPSTREAM LANES** AND IS **RECORDED, NOT RE-RUN**; THIS PASS RE-RAN NO CODE-LEVEL VALIDATION.
+
+**THE DELEGATIONS (TWO TIER-3 INSTANCES):** `session-summarizer` (THE CHANGED-FILE / VALIDATION-EVIDENCE DIGEST AND THE RESIDUAL-GAP LIST) AND `learning-event-capturer` (THE THREE LEARNING EVENTS OF SECTION G).
+
+## B. THE COMPRESSED REGION AND ITS BYTE-EXACT MEASUREMENT
+
+**THE REGION THAT WAS CUT OUT OF THE PLAN:** FROM THE `#### Step 27A — THE COUNTDOWN REPAIR: … [WIP]` HEADING (PLAN LINE 367) THROUGH THE BLANK LINE THAT PRECEDES THE `#### Step 30 — THE SMOOTH DRIFT: …` HEADING (PLAN LINE 516) — I.E. THE STEP-27A HEADING, THE OBJECTIVE PROSE, THE KNOWN-SEAM AND BOUNDED-OWNERSHIP PROSE, THE VALIDATION-AND-BROWSER-POLICY PROSE, THE COMPLETE STEP-27A YAML STEP PACKET (PHASE/STEP/TITLE/STATUS/WAVE_NOTE/GOAL/EXPANSION/AUTO_EXPAND/TDD_SEQUENCE/MODE/SOURCE_OF_TRUTH/COPY_PASTE/NEXT_STEP/PRE_EXECUTE_HOOK/SKILLS/VALIDATION/ACCEPTANCE_CRITERIA/SLICES/EVIDENCE), THE THREE SLICE DESCRIPTORS (`P5-S27A-red`, `P5-S27A-overlay`, `P5-S27A-green`, EACH WITH ITS ACCEPTANCE CRITERIA, RED-TEST CONTRACT, `files_to_change`, `estimate_hours` AND DEPENDENCIES) AND THE TWO `evidence.gate_outputs` ENTRIES.
+
+**THE MEASUREMENT (READ OFF THE PRE-EDIT PLAN BYTES, UTF-8, LF-ONLY, NO BOM):** **149 LINES / 14,350 BYTES / SHA-256 `f413b5f813224fc9ee8d55bc9f5bfa484a24baa53f6e66ef75150302b322cefb`**; ZERO TRAILING-WHITESPACE LINES; THE ONLY NON-ASCII CODE POINT IN THE REGION IS U+2014 (EM DASH), FOUR OCCURRENCES.
+
+**THE FIDELITY CLAIM AND ITS PROOF:** SUB-BLOCK H BELOW CARRIES THE ARCHIVED COPY. IT IS THE SAME 149 LINES / 14,350 BYTES, AND ITS SHA-256 IS RE-HASHED FROM THIS LOG AND IS **IDENTICAL** TO `f413b5f8…`. THE ARCHIVED COPY IS BYTE-EXACT — NOT TRUNCATED, NOT PARAPHRASED, NOT RE-INDENTED.
+
+**WHAT WAS LEFT IN THE PLAN (THE HOUSE CLOSED-STEP SHAPE):** THE HEADING WITH THE **BARE `[DONE]` TOKEN** AND ONE `**Done record:**` PARAGRAPH THAT POINTS AT THIS BATCH. THE PACKET AND THE PROSE ARE GONE FROM THE PLAN; THE EVIDENCE IS NOT.
+
+## C. THE PLAN-SIDE EDITS (THE TRACKER REFRESH)
+
+1. **THE STEP-27A HEADING:** `#### Step 27A — THE COUNTDOWN REPAIR: transparent Astrobird-like overlay + simulation resume [WIP]` -> `… [DONE]`, PLUS THE `**Done record:**` LINE.
+2. **THE SLICE TOKEN:** THE `P5-S27A-green` DESCRIPTOR STATUS -> `[DONE 2026-11-28 - 05-green-testing GREEN: OK]`. (THE `P5-S27A-red` AND `P5-S27A-overlay` TOKENS WERE ALREADY `[DONE]` AND WERE NOT TOUCHED.)
+3. **`## Current state`:** THE OUTGOING `**ACTIVE USER PRIORITY …**` BULLET IS RETAGGED AS SUPERSEDED (THE TEXT IS PRESERVED BYTE-EXACT, THE TAG IS PREPENDED) AND A NEW OPERATIVE BULLET IS INSERTED ABOVE IT.
+4. **THE PHASE-5 SURFACES:** THE `**THE LIVE-STATE CORRECTION …**` PARAGRAPH, THE `**The slice-boundary law for this phase …**` PARAGRAPH, THE `**The Phase-5 step map:**` LINE AND THE `placeholder_steps` ENTRIES FOR STEP 27A AND STEP 30 ARE REWRITTEN TO THE POST-CLOSURE STATE.
+5. **`## Latest validation evidence`:** ONE NEW ROW, DIRECTLY BELOW THE `<!-- EVIDENCE-APPEND-POINT -->` MARKER (NEWEST-FIRST ORDER PRESERVED). IT CARRIES THE CLOSURE VERDICT, THE EIGHT-COMMAND LEDGER, THE VISIBLE-BROWSER PROOF, THE TIER-3 VERDICTS, THE RESIDUAL GAPS, THE TWO TOOLING FAULTS, THE LEAN TELEMETRY REVIEW (SECTION F) AND THE DISCLOSURE THAT THIS PASS WAS TRACKER-ONLY.
+6. **`## Handoff query`:** THE PRIORITY PARAGRAPH, THE `Context:` PARAGRAPH AND ITEM 6 ARE REWRITTEN TO THE NEW BOUNDARY; THE `Required future gates` PARAGRAPH GAINS THE RECORD OF THIS PASS.
+7. **THE INDEX SURFACES:** `plans/README.md` AND `plans/Roadmap.md` ARE REFRESHED — BOTH STILL NAMED `P5-S27A-overlay` AS THE ACTIVE SLICE (THE ONE-FLIP INDEX DRIFT) AND THAT DRIFT IS NOW CLOSED. BOTH FILES KEEP THEIR PLAN-LEVEL `**Status:** [WIP]` MARKER AND THEIR REQUIRED SHARED PHRASES.
+
+## D. THE NEXT BOUNDARY (THE STEP-30 RE-BOUNDARY) AND WHAT IS **NOT** AUTHORIZED
+
+**THE FLIPS:** THE `#### Step 30 — THE SMOOTH DRIFT: no wobble + the VISIBLE rear slip [PLANNED]` HEADING -> `[WIP]`; THE STEP-30 PACKET YAML `status: '[PLANNED]'` -> `status: '[WIP]'` (THE STEP-PACKET GATE VALIDATES A PACKET WHOSE YAML `status:` IS EXACTLY `WIP`, SO THE HEADING AND THE YAML MOVE TOGETHER); AND THE `P5-S30-repin` DESCRIPTOR STATUS -> `[WIP]`, MAKING IT THE ONE BARE-`[WIP]` SLICE OF THE PLAN.
+
+**WHY THIS IS THE RIGHT BOUNDARY:** THE STEP-30 PACKET ALREADY EXISTS WITH FIVE SLICES (`P5-S30-red` `[DONE]`, `P5-S30-damping` `[DONE]`, `P5-S30-repin`, `P5-S30-slip`, `P5-S30-green`), EACH AT MOST 3 h, AN EIGHT-COMMAND VALIDATION LIST, `expansion: slices` + `auto_expand: true` + `tdd_sequence: red-green`, AND ITS `pre_execute_hook` IS **ALREADY BOUND** TO `slice_id: 'P5-S30-repin'`. THE 2026-11-23 PAUSE RECORD NAMES `P5-S30-repin` AS THE ONE `[WIP]` SLICE AND AS THE EXACT RESUME POINT. THE MCP SLICE-CONTEXT PATH RESOLVES THE ONE ACTIVE SLICE FROM THE `[WIP]` STEP, SO THE `[WIP]` TOKEN MUST SIT ON STEP 30 FOR THE NEXT LANE'S CONTEXT LOAD TO LAND ON THE RIGHT SLICE.
+
+**THE `[WIP]` TOKEN IS A BOUNDARY MARKER, NOT A GREEN LIGHT.** NO EXECUTION IS AUTHORIZED BY IT.
+
+**THE BLOCKED VERDICT IS **NOT** CLEARED:** THE `P5-S30-repin` INDEPENDENT VERIFICATION VERDICT REMAINS **BLOCKED** — BLOCKER B-1 (THE SCOPE / LEGACY-FLOOR COLLISION) AND BLOCKER B-2 (THE AI-CHANNEL AUTHORITY) STAND, WITH THE BOUNDED CLARIFICATIONS C-1 (THE CHATTER BAND) AND C-2 (THE VALIDATION LIST). THE OLD CLOSED-SLICE GREEN LIGHTS (`P5-S27A-red`, `P5-S27A-overlay`, `P5-S27A-green`, `P5-S30-damping`) AUTHORIZE NOTHING FOR `P5-S30-repin`.
+
+**THE RESUME POINT IS UNCHANGED (THE PRESERVED SIX-EDIT CLAUSE-7 AMENDMENT):** (a) A TRACKER-ONLY `01-planning` **AUTHOR** PASS APPLIES THE SIX PLAN-SIDE EDITS TO THE STEP-30 PACKET — (1) THE FIRST-TICK SEEDING RULE (THE FIRST TICK OF A LANE IS **UNSMOOTHED**; THE SMOOTHING AND THE FEEDBACK ENGAGE FROM THE **SECOND** TICK ONWARD); (2) THE CHANNEL (THE SMOOTHING AND THE FEEDBACK APPLY TO THE **USER** CHANNEL **ONLY**, SO EVERY AI NUMBER STAYS BYTE-IDENTICAL); (3) THE DRIFT-LAW INPUT AND THE AC-091 "ONE RESOLVED NUMBER" SUPERSESSION FOR THE HEADING ADVANCE ONLY; (4) THE COUPLED FIRST-TICK ASSERTIONS (VERIFICATION CLAUSE 2 (i)-(vii)) AND THE RE-PIN POSTURE (DISCLOSE THE RE-PIN OBLIGATION AND WIDEN `files_to_change` TO `examples/neatRacing/physics/physics.step.service.test.ts` IF A RE-PIN PROVES UNAVOIDABLE); (5) THE CHATTER-BAND HOME (`examples/neatRacing/physics/physics.step.service.ts`, AN EXPORTED `NEATRACING_PHYSICS_*` CONSTANT) AND THE MEASURED WINDOW (AT LEAST ~0.0005 rad, AT MOST ~0.00158 rad); (6) ADD `npm run jest:base -- --testPathPatterns="examples/neatRacing/ai/scripted.controller"` TO THE SLICE VALIDATION LIST. (b) A **FRESH** `01-planning` **VERIFICATION** INSTANCE RE-RUNS THE ONE CONSOLIDATED `slice-advancement` GATE OVER THE AMENDED PACKET. (c) **ONLY** A `green-light: true` VERDICT THERE UNBLOCKS `04-implementing` FOR `P5-S30-repin`. THE AMENDMENT IS A PLAN-SIDE EDIT ONLY — IT IS NOT A PRODUCTION OR TEST EDIT AND IT IS NOT DISPATCHABLE AS `04-implementing` BEFORE THE FRESH VERIFICATION.
+
+## E. THE CLOSURE EVIDENCE CARRIED (OBSERVED BY THE UPSTREAM LANES — RECORDED, NOT RE-RUN HERE)
+
+**THE VERDICT:** `GREEN: OK` — **BLOCKERS: NONE** — EXPLICITLY SCOPED TO THE SLICE `P5-S27A-green` (2026-11-28, `05-green-testing` (Tier 1)).
+
+**THE EIGHT-COMMAND SLICE-SCOPED LEDGER: 8 OF 8 PASS.** FOCUSED `npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown|examples/neatRacing/browser-entry/browser-entry"` -> **2 SUITES / 47 PASSED / 0 FAILED**; HOST `npm run jest:base -- --testPathPatterns="examples/neatRacing/host"` -> **11 SUITES / 171 PASSED**; BROWSER-ENTRY `npm run jest:base -- --testPathPatterns="examples/neatRacing/browser-entry"` -> **5 SUITES / 118 PASSED**; `npx tsc -p tsconfig.neatRacing.json --noEmit` -> **EXIT 0**; `npm run build:neatRacing` -> **EXIT 0**; `npm run lint` -> **EXIT 0 (0 ERRORS, 7 WARNINGS, ALL PRE-EXISTING)**; `node scripts/agent-customization/validate-plan-sync.mjs --plan=plans/neatracing-voxel-racer.plans.md` -> **PASS**; THE ONE CONSOLIDATED `slice-advancement` GATE -> **`pass: true`, `failedGates: []`, `erroredGates: [code-coverage]`** (THE `code-coverage` SUB-GATE ERROR IS THE PRE-EXISTING `00-helping` TOOLING FAULT DESCRIBED BELOW, NOT A CONTENT FAILURE).
+
+**THE FOCUSED COVERAGE:** 16 SUITES / 289 PASSED, WITH `hud.ts` AT **100 / 100 / 100 / 100** (STATEMENTS / BRANCHES / FUNCTIONS / LINES).
+
+**THE ONE FINAL REAL VISIBLE-BROWSER PROOF (ONE VISIBLE NON-HEADLESS WINDOW, ONE PAGE LOAD, 127.0.0.1:8787):** 3/2/1, GO, DISMISSAL AND POST-GO MOTION WERE OBSERVED; THE OVERLAY COMPUTED STYLE IS **TRANSPARENT IN EVERY PHASE**; **NO** PAINTED ANCESTOR SITS BETWEEN THE OVERLAY AND THE PAGE BACKGROUND; THE CANVAS HIT TEST AT THE VIEWPORT CENTRE IN EVERY PHASE; THE OVERLAY IS **REMOVED (NOT BLANKED)** AT DISMISSAL; THE THROTTLE **RELEASED 21 ms AFTER GO** WITH A PEAK OF **159 km/h**; **NO BLACK BACKDROP** AT ANY OBSERVED PHASE (THE 6 px RING AROUND THE CENTRED GO GLYPH MEASURES NON-BLACK 0.868-0.923, WHERE A BACKDROP WOULD FORCE ~0); THE BROWSER WAS NEVER FORCED FOREGROUND/FOCUS/TOPMOST/Z-ORDER; **NO FPS ASSERTION** WAS MADE. THE EIGHT SCREENSHOTS ARE AT `artifacts/p5-s27a-green/shot-01.png` .. `shot-08.png`, AND THE FOCUSED JEST ARTIFACT IS `artifacts/p5-s27a-green/jest-focused.json` (`success: true`, `numTotalTests: 47`, `numPassedTests: 47`, `numFailedTests: 0`, `numTotalTestSuites: 2`, `numPassedTestSuites: 2`).
+
+**THE TIER-3 VERDICTS:** `slice-validator` **PASS**; `browser-ui-specialist` **PASS-WITH-GAPS** (G1/G3/G7/G8/G9 — DISCLOSED, NOT CLOSED); AND TWO **APPROVE** VERDICTS ON THE IMPLEMENTATION LANE (`api-contract-reviewer` ON THE EXPORTED-CONTRACT LENS AND `webgl2-glsl-render-reviewer` ON THE RENDER / DOM-OVERLAY LENS).
+
+**THE DOCUMENTATION CLOSURE (06-documenting, 2026-11-28):** THE GENERATED `examples/neatRacing/host/README.md` WAS **REGENERATED FROM SOURCE** (NEVER HAND-EDITED) AFTER THE SOURCE JSDOC WAS CORRECTED — THE COUNTDOWN OVERLAY IS NOW TAUGHT AS A SIBLING MOUNT, THE REMOVAL-FROM-DOCUMENT DISMISSAL LAW, THE READ-ONLY SHARED-CONTAINER CONTRACT, TWO MERMAID DIAGRAMS, SEVEN MDN-NAMED REFERENCES AND TWO WORKED EXAMPLES. EVERY EDIT WAS **COMMENT-ONLY**, SO THE GREEN EVIDENCE AND THE VISIBLE-BROWSER PROOF STAND UNCHANGED. THE ALLOW-LISTED LEDGER PASSED 8 OF 8 AND THE ONE CONSOLIDATED GATE RETURNED `pass: true` WITH `failedGates: []`.
+
+**THE RESIDUAL GAPS (DISCLOSED, NOT CLOSED):** G1, G3, G7, G8 AND G9 (THE `browser-ui-specialist` PASS-WITH-GAPS SET) AND THE DOCUMENTATION GAPS (c)-(h) FROM THE 06-documenting ROW (BARE MDN URLS, THE REDUCED WIKIPEDIA CREDIT, THE `browser-entry` README PARITY POINTERS, AND THE 42-PAGE REGENERATED `docs/architecture/**/index.html` COUNT AGAINST THE 40 PAGES ON DISK).
+
+**THE TWO STANDING `00-helping` TOOLING FAULTS (UNCHANGED, DISCLOSED, NEVER TREATED AS CONTENT FAILURES):** (a) THE `code-coverage` SUB-GATE ERRORS WITH `gate_error` BECAUSE ITS DEFAULT EXEMPTIONS FILE `coverage/coverage-exemptions.json` DOES NOT EXIST IN THE WORKTREE (THE GATE JSON-PARSES A PATH STRING); (b) THE `cortex-index` GATE CANNOT COMPLETE WHILE THE LIBSQL SYNC URL IS CONFIGURED (`sync error: io: msg=metadata file exists`) — **THE WORKAROUND IS TO RUN THE GATE WITH `TURSO_DATABASE_URL` AND `TURSO_SYNC_URL` UNSET**, WHICH IS HOW IT REPORTS FRESHNESS.
+
+## F. THE LEAN TELEMETRY REVIEW (FOUR CATEGORIES, THE FIXED READ-SET, NO NEW COLLECTOR)
+
+**failures:** `logs/slice-ledger/tool-executions.jsonl` — THE CLOSED SLICE `P5-S27A-green` CARRIES **43 FAILED TOOL EXECUTIONS OUT OF 961 ROWS** (FAILURE BUCKET MIX: `other` 22, `search` 10, `read` 9, `edit` 2; THE LAST FAILED ROW IS `seq 5909`, BUCKET `search`). THESE ARE **TOOL-SURFACE** FAILURES (SEARCH / READ / EDIT), NOT VALIDATION FAILURES — `artifacts/p5-s27a-green/jest-focused.json` REPORTS `success: true`, `numFailedTests: 0`, `numFailedTestSuites: 0`. **NO `validation.failed` COUNTER EXISTS FOR THIS PLAN**: THE READ-SET SOURCE `plans/neatracing-voxel-racer.logs.md` CONTAINS **NO** `telemetry_ledger:` BLOCK, SO THAT COUNTER IS **NULL, NOT ZERO** — AN EXPLICIT GAP, NOT SILENCE.
+
+**unavailable data:** `logs/telemetry/probe-attribution-sources.json` — THE `llm_token_consumption` SIGNAL IS **`unavailable`** (REASON: THE REPOSITORY CANNOT REACH THE HOST AGENT MODEL ACCOUNTING; A DEPENDENT SLICE MUST WRITE `available: false` WITH THIS REASON AND **NULL** COUNTERS, **NEVER `0`**), AND THE `session_to_slice_binding` SIGNAL IS **`unavailable`** (REASON: NO DOCUMENTED SESSION-ID ENVIRONMENT VARIABLE EXISTS AND THE DISPATCH-TIME PRODUCER DOES NOT EXIST YET — THE HOST PAYLOAD CARRIES A SESSION ID, THE SLICE HALF OF THE BINDING DOES NOT). CONSEQUENCE FOR THIS PLAN: `usage.token_usage.total_tokens`, `usage.tool_executions`, `runtime.heap_used_bytes` AND `runtime.rss_bytes` ARE **UNMEASURED — REPORTED `null` WITH THE REASON ABOVE, NEVER `0`**. `logs/telemetry/settings.json` REPORTS `enabled: true` WITH `signals.traces`, `signals.metrics` AND `signals.logs` ALL TRUE, SO THE SIGNAL AVAILABILITY POSTURE IS **ENABLED** — THE UNAVAILABILITY IS IN THE **COUNTERS**, NOT IN THE EXPORTER.
+
+**anomalies:** `logs/telemetry/trace.jsonl` — ALL **NINE** TRACE RECORDS CARRY THE IDENTICAL `duration_ms: 250` (A CONSTANT STUB, NOT A MEASURED SPAN DURATION), AND `logs/telemetry/log.jsonl` / `logs/telemetry/metric.jsonl` CARRY **NO** `duration_ms` AND NO MEASUREMENT FIELDS AT ALL (BARE `name` + `neat.telemetry.signal` STUBS ONLY), WHICH IS INCONSISTENT WITH THE ENABLED-ALL-SIGNALS POSTURE IN `settings.json`. THE ANOMALY CLASSIFIERS `otel_state` (STALE | CORRUPT | NO-DATA) AND `measurement_state` (CORRUPT) ARE **NOT APPLICABLE TO THIS PLAN** — NO `telemetry_ledger:` BLOCK EXISTS IN `plans/neatracing-voxel-racer.logs.md` — SO THEY ARE REPORTED AS AN **EXPLICIT GAP** (THE ONLY `telemetry_ledger:` BLOCKS IN THE REPOSITORY LIVE IN THE COMPLETED OPENTELEMETRY PLAN'S COMPANION LOG `plans/completed/opentelemetry-slice-telemetry.logs.md`, WHICH IS NOT THIS PLAN'S LEDGER).
+
+**optimization:** `logs/slice-ledger/tool-executions.jsonl` — THE CLOSED SLICE'S BUCKET MIX IS `search` 297 / `read` 284 / `exec` 170 / `other` 137 / `edit` 73 OVER 961 ROWS (918 COMPLETED, 43 FAILED); THE REPO-WIDE MIX IS `read` 1649 / `search` 1446 / `exec` 1378 / `other` 765 / `edit` 701 OVER 5937 ROWS, SO THE CLOSED SLICE IS SLIGHTLY **SEARCH-HEAVIER** THAN THE REPO AVERAGE. THE ONLY `duration_ms` IN THE READ-SET IS THE CONSTANT 250 ms TRACE STUB ABOVE, SO NO REAL DURATION OPTIMIZATION SIGNAL EXISTS FOR THIS SLICE. `runtime.heap_used_bytes`, `runtime.rss_bytes` AND `usage.token_usage.total_tokens` ARE **UNAVAILABLE** (SEE ABOVE) — REPORTED `null`, NEVER `0`.
+
+## G. THE LEARNING EVENTS (THREE, APPEND-ONLY, WRITTEN BY THE DELEGATED `learning-event-capturer`)
+
+1. **`gate-tooling-defect`** (`learn-20261128-p5s27agreen-the-code-coverage-sub-gate-errors-on-a-missing-default-exemptions-file-so-a-full-severity-consolidated-round-reports-an-errored-gate-for-a-slice-that-touches-no-covered-surface`, 2026-11-29T00:02:21Z, STATUS `open`, OWNER `00-helping`) — THE `code-coverage` SUB-GATE REPORTS `gate_error: true` FOR A SLICE THAT TOUCHES NO COVERED SURFACE, BECAUSE ITS DEFAULT EXEMPTIONS FILE IS ABSENT FROM THE WORKTREE.
+2. **`tooling-degradation`** (`learn-20261128-p5s27agreen-the-cortex-index-gate-cannot-complete-because-the-libsql-sync-fails-with-a-metadata-file-exists-error`, 2026-11-29T00:02:22Z, STATUS `open`) — THE `cortex-index` GATE CANNOT COMPLETE WHILE THE LIBSQL SYNC FAILS WITH `sync error: io: msg=metadata file exists`, SO THE FRESHNESS PROOF MUST BE TAKEN WITH THE TURSO ENVIRONMENT VARS UNSET AND THE FAILURE MUST NOT BE MISREAD AS "THE INDEX IS STALE".
+3. **`tracker-index-drift`** (`learn-20261128-p5s27agreen-the-tracker-index-surfaces-lag-one-closure-flip-behind-and-no-gate-detects-a-stale-active-slice-name`, 2026-11-29T00:02:23Z, STATUS `resolved`) — `plans/README.md` AND `plans/Roadmap.md` LAGGED ONE CLOSURE FLIP BEHIND, AND THE `plan-sync` GATE CANNOT DETECT A STALE ACTIVE-SLICE NAME. THE DRIFT IS CLOSED BY THE INDEX-SURFACE REFRESH OF THIS PASS.
+
+THE LEARNING LOG IS APPEND-ONLY: 28,895 LINES -> **28,898 LINES**, WITH THE THREE NEW RECORDS AT LINES 28896-28898. NO HISTORICAL ENTRY WAS REWRITTEN.
+
+## H. THE ARCHIVED STEP-27A REGION — BYTE-EXACT (149 LINES / 14,350 BYTES / SHA-256 `f413b5f813224fc9ee8d55bc9f5bfa484a24baa53f6e66ef75150302b322cefb`)
+
+````text
+#### Step 27A — THE COUNTDOWN REPAIR: transparent Astrobird-like overlay + simulation resume [WIP]
+
+**Objective (the FIRST implementation priority).** Repair the already-delivered AC-106
+countdown without reopening the closed start-line, grid, track, neon, or drift work. The
+3-2-1-GO sequence must read as a lightweight Astrobird-like text/glow overlay above the
+visible race scene. There must be NO black, opaque, or full-screen dimming backdrop during
+the countdown, at GO/dismissal, or afterward. The pre-GO human throttle HOLD remains, but
+at GO the overlay dismisses cleanly, the gate releases, and the simulation advances.
+
+**Known seam and bounded ownership.** The closed Step-27 contract names
+`examples/neatRacing/host/hud.countdown.ts` for the pure countdown/presentation resolver,
+`examples/neatRacing/host/hud.ts` for the DOM overlay surface, and
+`examples/neatRacing/browser-entry/browser-entry.ts` for the existing HOLD/release and
+worker-handoff seam. The RED homes are the existing
+`examples/neatRacing/host/hud.countdown.test.ts` and
+`examples/neatRacing/browser-entry/browser-entry.test.ts`. This planning pass did NOT
+inspect racer source or tests and does not assume a root cause. The implementing slice
+must inspect the live bytes, make the smallest repair inside this three-file production
+boundary, and leave `browser-entry.ts` unchanged if the existing release/progression path
+is already correct. Do not widen into physics, workers, rendering passes, stylesheets, or
+new dependencies without returning to planning.
+
+**Validation and browser policy.** RED must fail by named assertions, never by a missing
+import or compile error. Implementation must turn AC-106-R1..R3 green by name. The GREEN
+slice runs the focused host/browser-entry checks and the step validation list. Browser
+automation is minimized: no Chrome during planning or implementation; ideally ONE final
+real visible-browser validation after focused checks are green. The browser window may
+stay in the background. Never force foreground, focus, always-on-top, or z-order for this
+step; the rare explicitly FPS-scoped exception in Mandates does NOT apply here, and no FPS
+assertion is required. The final visual check must cover 3/2/1, GO, dismissal, and a short
+post-GO interval, proving a visible scene, no black backdrop, and resumed motion.
+
+```yaml
+phase: 5
+step: '27A'
+title: 'THE COUNTDOWN REPAIR: transparent Astrobird-like overlay + simulation resume'
+status: '[WIP]'
+wave_note: 'USER-DIRECTED COUNTDOWN-FIRST AMENDMENT; TRACKER-ONLY. This is the first implementation boundary. The closed Step-27 behavior is preserved except for the transparent presentation, clean dismissal, and post-GO resume defects named here. Step 30 and P5-S30-repin move to PLANNED behind this step; their blocked verdict is retained. No racer code, test, build, browser, gate, or subagent action ran in this authoring pass. UPDATE 2026-11-28 (THE ORCHESTRATOR CLOSURE FLIP): the RED lane P5-S27A-red is COMPLETE and was independently re-verified by the orchestrator; the fresh-verification requirement is DISCHARGED; the one active slice is now P5-S27A-overlay and the pre_execute_hook is re-bound to it. UPDATE 2026-11-28 (THE SECOND ORCHESTRATOR CLOSURE FLIP): the implementation lane P5-S27A-overlay is COMPLETE — the transparent Astrobird-like countdown overlay is IMPLEMENTED, INDEPENDENTLY RE-VERIFIED BY A SECOND FRESH INSTANCE, CARRYING TWO Tier-3 APPROVE VERDICTS (api-contract-reviewer on the exported-contract lens and webgl2-glsl-render-reviewer on the render/DOM-overlay lens) WITH THE TARGETED VALIDATION LEDGER GREEN; the one active slice is now P5-S27A-green and the pre_execute_hook is re-bound to it. THE FLIP WAS A TRACKER-ONLY TOKEN ACT: NO racer production or test byte, NO build, NO browser/Chrome, NO gate, NO RAG/Cortex indexing and NO subagent ran under it.'
+goal: implementing
+expansion: slices
+auto_expand: true
+tdd_sequence: red-green
+mode: fresh-session
+source_of_truth: 'plans/neatracing-voxel-racer.plans.md'
+copy_paste: true
+next_step: 'After Step 27A is DONE, apply the preserved six-edit Step-30 author amendment, freshly verify P5-S30-repin, and only then consider drift implementation'
+pre_execute_hook:
+  tool: 'neataptic-workflow-mcp-get_slice_context'
+  args:
+    slice_id: 'P5-S27A-green'
+skills:
+  - red-test-contracts
+  - implementation-standards
+  - green-validation-gates
+  - tracker-handoff
+validation:
+  - 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown|examples/neatRacing/browser-entry/browser-entry"'
+  - 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host"'
+  - 'npm run jest:base -- --testPathPatterns="examples/neatRacing/browser-entry"'
+  - 'npx tsc -p tsconfig.neatRacing.json --noEmit'
+  - 'npm run build:neatRacing'
+  - 'npm run lint'
+  - 'node scripts/agent-customization/validate-plan-sync.mjs --plan=plans/neatracing-voxel-racer.plans.md'
+  - 'neataptic-gate-mcp:run_gate_check gate=slice-advancement (consolidated)'
+acceptance_criteria:
+  - 'AC-106-R1: transparent Astrobird-like text/glow over the visible scene; no black, opaque, or dimming backdrop during 3/2/1, GO, dismissal, or afterward'
+  - 'AC-106-R2: GO/dismissal removes or hides the overlay and any backdrop, with no residual black surface or persistent input-capturing layer'
+  - 'AC-106-R3: pre-GO human throttle remains held; at GO the gate releases and simulation time/frame progression resumes, with post-GO throttle reaching the existing worker handoff'
+  - 'MINIMAL CHROME: ideally one final visible-background browser validation only; no foreground, focus, topmost, z-order, or FPS requirement for this repair'
+slices:
+  - slice_id: 'P5-S27A-red'
+    title: 'RED: transparent overlay, clean dismissal, and simulation-resume contracts'
+    status: '[DONE 2026-11-28 - 03-red-testing (Tier 1) RED AUTHORED]'
+    goal: red-testing
+    estimate_hours: 2
+    research_artifact: 'Coverage rows AC-106 and AC-106-R1..R3 plus the closed Step-27 countdown seam map in plans/neatracing-voxel-racer.logs.md; live source inspection belongs to the bounded implementation lane, not this planning pass'
+    files_to_change:
+      - 'examples/neatRacing/host/hud.countdown.test.ts'
+      - 'examples/neatRacing/browser-entry/browser-entry.test.ts'
+      - 'plans/neatracing-voxel-racer.plans.md'
+    acceptance_criteria:
+      - id: 'RED-27A-OVERLAY'
+        text: 'Extend the existing countdown home with named assertions that the scene-facing overlay and backdrop stay transparent for 3/2/1/GO and after dismissal; assert no black/opaque/dimming surface and no persistent input-capturing overlay. Fail by assertion against existing imports, never by a missing module or compile error.'
+        validation: 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown"'
+      - id: 'RED-27A-RESUME'
+        text: 'Extend the existing host/browser-entry homes with a non-vacuous sequence: before GO human throttle is held and simulation progression is in the countdown state; after GO throttle is released to the existing handoff and simulation time/frame or tick progression advances. A gate that never releases or a simulation that stays stopped must fail.'
+        validation: 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown|examples/neatRacing/browser-entry/browser-entry"'
+    red_test:
+      - 'Record the exact named failures and before-counts in Latest validation evidence before production edits; do not weaken or delete the original AC-106 resolver, neon-phase, or pre-GO HOLD assertions'
+      - 'No browser, build, production edit, or broad suite is needed to establish the focused RED baseline'
+    parallelizable: false
+    dependencies:
+      - 'P5-S27-5'
+  - slice_id: 'P5-S27A-overlay'
+    title: 'IMPLEMENT FIRST: transparent Astrobird-like countdown and post-GO resume'
+    status: '[DONE 2026-11-28 - 04-implementing (Tier 1) IMPLEMENTED, INDEPENDENTLY RE-VERIFIED BY A SECOND FRESH INSTANCE, TWO TIER-3 APPROVE VERDICTS]'
+    goal: implementing
+    estimate_hours: 3
+    research_artifact: 'P5-S27A-red named failures plus the existing hud.countdown.ts, hud.ts, and browser-entry.ts seams; inspect current live bytes before choosing the smallest repair'
+    files_to_change:
+      - 'examples/neatRacing/host/hud.countdown.ts'
+      - 'examples/neatRacing/host/hud.ts'
+      - 'examples/neatRacing/browser-entry/browser-entry.ts'
+    acceptance_criteria:
+      - id: 'AC-106-R1-OVERLAY'
+        text: 'Render the 3/2/1/GO text/glow as an Astrobird-like transparent overlay above the visible race scene. No black, opaque, or full-screen dimming backdrop may be introduced or left behind during or after any countdown phase.'
+        validation: 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown"'
+      - id: 'AC-106-R2-DISMISSAL'
+        text: 'At GO/dismissal remove or hide the overlay and any backdrop, restore ordinary input behavior, and leave no black/opaque remnant or persistent input-capturing layer; the race scene stays visible afterward.'
+        validation: 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown"'
+      - id: 'AC-106-R3-RESUME'
+        text: 'Preserve the pure raceState.elapsedS resolver and pre-GO human throttle HOLD; at GO release the existing gate and ensure the simulation advances after countdown. Keep AI samples and unrelated physics/worker behavior unchanged.'
+        validation: 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown|examples/neatRacing/browser-entry/browser-entry"'
+    red_test:
+      - 'Make only the P5-S27A-red contracts green by name; do not re-author, weaken, or delete RED assertions'
+      - 'Use the smallest repair within the three-file boundary; if browser-entry.ts already releases and advances correctly, leave it unchanged and record that evidence rather than making a speculative edit'
+      - 'Do not use Chrome during implementation; final visible-background validation belongs to P5-S27A-green'
+    parallelizable: false
+    dependencies:
+      - 'P5-S27A-red'
+  - slice_id: 'P5-S27A-green'
+    title: 'GREEN: focused regression proof and one minimized final visual validation'
+    status: '[WIP]'
+    goal: green-testing
+    estimate_hours: 2
+    research_artifact: 'P5-S27A-red baseline, P5-S27A-overlay implementation evidence, and the standing visible-background browser rule as amended by the minimal-Chrome directive'
+    files_to_change:
+      - 'examples/neatRacing/host/hud.countdown.test.ts'
+      - 'examples/neatRacing/browser-entry/browser-entry.test.ts'
+      - 'plans/neatracing-voxel-racer.plans.md'
+    acceptance_criteria:
+      - id: 'AC-106-R-GREEN'
+        text: 'AC-106 and AC-106-R1..R3 are green by name; focused and step validation commands pass; the transparent scene remains visible through countdown and after dismissal, and post-GO simulation progression is observed. No black backdrop is accepted at any observed phase.'
+        validation: 'npm run jest:base -- --testPathPatterns="examples/neatRacing/host/hud.countdown|examples/neatRacing/browser-entry/browser-entry"'
+      - id: 'AC-106-R-BROWSER'
+        text: 'Ideally run exactly one final real visible-browser validation after focused checks are green; cover 3/2/1, GO, dismissal, and post-GO motion. Keep the window backgrounded where possible; never force foreground, focus, topmost, or z-order. No FPS assertion and no rare-FPS exception for this step.'
+        validation: 'neataptic-gate-mcp:run_gate_check gate=slice-advancement (consolidated), with final visible-background browser evidence attached'
+    red_test:
+      - 'Verify the existing RED homes by name; do not re-author contracts in the GREEN lane'
+      - 'Record exact pass counts and the minimized browser evidence; if final browser validation is unavailable, record the blocker rather than forcing window visibility or claiming visual success'
+    parallelizable: false
+    dependencies:
+      - 'P5-S27A-overlay'
+evidence:
+  gate_outputs:
+    - 'THE ONE CONSOLIDATED slice-advancement GATE (2026-11-28, the fresh independent 01-planning (Tier 1) VERIFICATION of the slice P5-S27A-green): pass TRUE, severity TRIVIAL, specialistCount 0, gatesRun [plan-sync, step-packet, plan-slice-quality, plan-command-lint], gateCount 4, failedGates [], erroredGates [], timedOutGates [], planCommandLintPlan and specialistReviewPlan both plans/neatracing-voxel-racer.plans.md, fixHint "All 4 gates passed for slice P5-S27A-green (TRIVIAL).", owner "orchestrator (Agent Zero)". Per sub-gate: plan-sync PASS ("All WIP plans are correctly registered in README and Roadmap."); step-packet PASS ("All active WIP phase/step packets conform to the new format."); plan-slice-quality PASS ("All WIP plan slices are within the 4-hour estimate limit and 5-slice-per-step limit."); plan-command-lint PASS (fixHint null). NO sub-gate reported gate_error and NO sub-gate timed out. The changed-file set was the TRACKER-ONLY set (this plan), so the severity route was TRIVIAL and shared-validation, code-coverage and specialist-review were NOT run.'
+    - 'THE ONE CONSOLIDATED slice-advancement GATE (2026-11-28, the 05-green-testing (Tier 1) GREEN LANE of the slice P5-S27A-green): pass TRUE, severity FULL, failedGates [], erroredGates [code-coverage], timedOutGates [], plan plans/neatracing-voxel-racer.plans.md, fixHint null for the six content sub-gates. Per sub-gate: plan-sync PASS; step-packet PASS; plan-slice-quality PASS; plan-command-lint PASS; shared-validation PASS; specialist-review PASS; code-coverage ERRORED with gate_error TRUE — A TOOLING FAILURE, NOT A CONTENT FAILURE (its default exemptions file coverage/coverage-exemptions.json does not exist in the worktree — repo-infra, owned by 00-helping), and this slice touches NO src/ and NO scripts/agent-customization/ surface so the hard code-coverage requirement does not apply to it. The 8-command slice-scoped validation ledger passed 8 of 8 (focused 2 suites / 47, host 11 suites / 171, browser-entry 5 suites / 118, tsc exit 0, build exit 0, lint 0 errors, plan-sync PASS) and the ONE final real visible-browser proof passed with NO black backdrop at any observed phase. The Tier-3 dispatches were slice-validator PASS and browser-ui-specialist PASS-WITH-GAPS.'
+```
+
+````
+
+## I. THE ARCHIVED PRE-EDIT SURFACES (BYTE-EXACT, RE-HASHED FROM THIS LOG)
+
+**I-1 — THE PRE-EDIT `## Current state` OPERATIVE BULLET (PLAN LINE 97; 1,188 CHARACTERS; SHA-256 `ed4ccb9832f94d6cdfce5e5af2e19dddd75c0720b1b2813768e72ea270678707`):**
+
+```text
+- **ACTIVE USER PRIORITY — COUNTDOWN REPAIR BEFORE ANY OTHER RACER IMPLEMENTATION.** Step 27A is the only `[WIP]` step and `P5-S27A-green` is the only active slice; `P5-S27A-red` AND `P5-S27A-overlay` are `[DONE]` (the RED lane completed 2026-11-28 with its two named RED contracts failing BY ASSERTION and its two non-vacuity locks GREEN; the implementation lane completed 2026-11-28 with the transparent Astrobird-like overlay implemented, independently re-verified by a second fresh instance, TWO Tier-3 APPROVE verdicts and the targeted validation ledger green — and the orchestrator flipped the slice token on that evidence); Step 30 and `P5-S30-repin` are `[PLANNED]`, with their blocked independent verdict retained rather than cleared. Execution order is now: `05-green-testing` for `P5-S27A-green` — the fresh `01-planning` verification, the `03-red-testing` RED lane and the `04-implementing` implementation lane are all DONE. Only after Step 27A is DONE may the existing six-edit Step-30 author amendment and fresh `P5-S30-repin` verification resume. The first production implementation `P5-S27A-overlay` is CLOSED, so the live frontier is the GREEN lane, not the drift re-pin.
+```
+
+**I-2 — THE PRE-EDIT `## Handoff query` PRIORITY PARAGRAPH (PLAN LINE 1446; 271 CHARACTERS; SHA-256 `a3e0c0869790a456c80c02e2f1b5bedf0d8884c85bb8de7ef74182ea58e639d2`):**
+
+```text
+ACTIVE USER PRIORITY — COUNTDOWN FIRST: the next racer implementation must repair the countdown before any Step-30 drift work. This tracker is [WIP], not closed and not archived. The OpenTelemetry pause is superseded for resume ordering by this newer countdown directive.
+```
+
+**I-3 — THE PRE-EDIT `## Handoff query` `Context:` PARAGRAPH (PLAN LINE 1448; 1,273 CHARACTERS; SHA-256 `aea95f509e13d1703fefb43616650fbf173f69ca7e508997557d2dafc036c31d`):**
+
+```text
+Context: neatracing-voxel-racer — Phases 1-4 are [DONE]. Phase 5 is [WIP]: Steps 27, 28 and 29 are [DONE]; Step 27A is the ONLY [WIP] step and P5-S27A-green its ONLY active slice (the RED lane P5-S27A-red AND the implementation lane P5-S27A-overlay are [DONE], 2026-11-28 — the two named RED contracts fail by named assertion with the two non-vacuity locks green, and the transparent overlay is implemented, independently re-verified, twice Tier-3 APPROVED and green on the targeted validation ledger; the GREEN lane P5-S27A-green RAN ITS FULL 8-COMMAND SLICE-SCOPED VALIDATION LEDGER AND THE ONE FINAL REAL VISIBLE-BROWSER PROOF ON 2026-11-28 AND returned `GREEN: OK` WITH BLOCKERS NONE — ITS SLICE TOKEN AWAITS THE ORCHESTRATOR CLOSURE FLIP; THE STEP 27A DOCUMENTATION CLOSURE IS ALSO COMPLETE — THE GENERATED `examples/neatRacing/host/README.md` WAS REGENERATED FROM SOURCE AND THE PUBLIC SURFACES ARE ATEMPORAL AND IN SYNC WITH THEIR SOURCE, SEE THE ORDERED-BOUNDARY ITEM 5); Steps 30, 30A, 31 and 32 are [PLANNED]. P5-S30-repin is [PLANNED] and its prior independent verdict remains BLOCKED (B-1 scope/legacy-floor, B-2 AI-channel authority). Completed packets, evidence and old handoffs are archived at plans/neatracing-voxel-racer.logs.md (evidence batches 180-188).
+```
+
+**I-4 — THE PRE-EDIT `## Handoff query` ORDERED-BOUNDARY ITEM 6 (PLAN LINE 1460; 528 CHARACTERS; SHA-256 `d089f4f534111f3fd36bb6693137a9991f20147fced605a05fb116e07ad30376`):**
+
+```text
+6. Only after Step 27A is DONE, resume the preserved tracker-only six-edit Step-30 clause-7 amendment, then a FRESH P5-S30-repin verification. Its implementation requires a new slice-scoped green light; the old closed-slice green lights do not authorize it. (THE P5-S27A-green GREEN EVIDENCE IS COMPLETE AS OF 2026-11-28 — SEE ITEM 4; AND THE STEP 27A DOCUMENTATION CLOSURE IS COMPLETE — SEE ITEM 5; ONLY THE ORCHESTRATOR TOKEN FLIP AND THE plans/README.md PLUS plans/Roadmap.md INDEX REFRESH REMAIN BEFORE THIS ITEM MAY START.)
+```
+
+## J. THE CLOSING RECORD (THE POST-APPEND GATE ROUND, THE CORTEX REFRESH AND THE VERDICT)
+
+THE POST-APPEND GATE ROUND, THE CORTEX RE-INDEX AND THE CLOSING VERDICT ARE APPENDED BELOW THIS MARKER AS THE FINAL SUB-BLOCK OF BATCH 189, AFTER THE PLAN-SIDE EDITS OF SECTION C HAVE SETTLED ON DISK.
+
+## K. THE CLOSING RECORD (SUB-BLOCK K — THE POST-APPEND GATE ROUND, THE LEAN TELEMETRY RE-READ, THE CORTEX FRESHNESS PROOF AND THE CLOSURE VERDICT)
+
+**K-1 — THE POST-APPEND GATE ROUND (PLAN-LEVEL ONLY — THIS LANE RAN NO TEST, NO BUILD, NO LINT, NO TSC AND NO BROWSER COMMAND).** THE CONSOLIDATED `slice-advancement` GATE WAS RUN ON THE SETTLED PLAN BYTES FOR THE PROMOTED BOUNDARY `P5-S30-repin` AT FULL SEVERITY AND PASSED: `pass: true`, `failedGates: []`, `erroredGates: ["code-coverage"]`, `timedOutGates: []`. PER SUB-GATE: `plan-sync` PASS ("All WIP plans are correctly registered in README and Roadmap."); `step-packet` PASS ("All active WIP phase/step packets conform to the new format."); `plan-slice-quality` PASS; `plan-command-lint` PASS (`fixHint` null); `shared-validation` PASS; `specialist-review` PASS; `code-coverage` ERRORED WITH `gate_error: true` — **A STANDING TOOLING DEFECT, NOT A CONTENT FAILURE** (ITS DEFAULT EXEMPTIONS FILE `coverage/coverage-exemptions.json` DOES NOT EXIST IN THE WORKTREE, SO THE GATE CRASHES ON `JSON.parse`; OWNED BY `00-helping`; THIS SLICE TOUCHES NO `src/` AND NO `scripts/agent-customization/` SURFACE, SO THE HARD CODE-COVERAGE REQUIREMENT DOES NOT APPLY TO IT).
+
+**THE CONSOLIDATED GATE'S INTERNAL `shared-validation` SUB-GATE RAN NO TEST, NO BUILD AND NO LINT — PROVEN BY ITS OWN ARTIFACT** `coverage/shared-validation.json` (mtime 2026-11-29T00:13:57Z), WHICH RECORDS "No test files selected.", A SKIPPED BUILD AND A SKIPPED LINT, BECAUSE THE CHANGED-FILE SET OF THIS CLOSURE IS TRACKER-ONLY (`plans/neatracing-voxel-racer.plans.md`, `plans/neatracing-voxel-racer.logs.md`, `plans/README.md`, `plans/Roadmap.md`, `.github/ai-learning/learning-log.jsonl`) AND TOUCHES NO BUILD ROOT (`src/`, `package.json`, `tsconfig.json`, `webpack.config.js`) AND NO LINT ROOT (`benchmarks/`, `examples/`, `src/`, `testing/`). THE GREEN EVIDENCE IS THEREFORE **RECORDED, NOT RE-RUN**: IT IS THE 8-COMMAND SLICE-SCOPED LEDGER AND THE ONE FINAL REAL VISIBLE-BROWSER PROOF PRODUCED BY THE `05-green-testing` LANE ON 2026-11-28 AND ARCHIVED IN SECTION H ABOVE, TOGETHER WITH ITS ARTIFACT `artifacts/p5-s27a-green/jest-focused.json` (`success: true`, `numTotalTests: 47`, `numPassedTests: 47`, `numFailedTests: 0`, `numTotalTestSuites: 2`) AND THE EIGHT SCREENSHOT ARTIFACTS (`shot-01.png` … `shot-08.png`, 2026-11-28T23:10:54Z → 23:12:44Z).
+
+**THE REMAINING PLAN-LEVEL GATES ALSO PASSED:** `phase-compression` PASS (DESCRIPTOR GATE — ITS ENFORCEMENT IS THE SECTION-C COMPRESSION EVIDENCE, NOT ITS EXIT CODE); `log-completion-marker` PASS (DESCRIPTOR GATE — ITS ENFORCEMENT IS THIS CLOSING RECORD AND THE `## Latest validation evidence` ROW); `stale-wip-plans` PASS (`stalePlans: []`, 5 PLANS REGISTERED); `learning-event` PASS (`eventCount: 28892` NON-EMPTY LINES OF 28,898 RAW LINES, WITH THE THREE NEW EVENT CATEGORIES PRESENT); `slice-ledger` PASS (`verdict: VACUOUS`, `checked: 0` — `no-done-slice-in-scope`: THIS PLAN OWNS NO `telemetry_ledger:` BLOCK, SEE K-3).
+
+**K-2 — THE LEAN TELEMETRY REVIEW, RE-READ AT CLOSURE (EXISTING LEDGERS ONLY — NO NEW COLLECTOR, LEDGER, TOOL OR SUBAGENT WAS CREATED).** THE READ-SET WAS RE-READ AT CLOSURE, AND **THE LEDGER IS LIVE-APPENDING, SO THESE FIGURES SUPERSEDE THE EARLIER IN-BATCH FIGURES** (43 FAILED OF 961 ROWS) WRITTEN IN THE BATCH-189 TELEMETRY BLOCK ABOVE — THE BATCH IS **NOT REWRITTEN**, IN LINE WITH THE APPEND-ONLY EVIDENCE DISCIPLINE; THE DIFFERENCE IS DISCLOSED HERE RATHER THAN SILENTLY PATCHED.
+
+**failures:** `logs/slice-ledger/tool-executions.jsonl` — THE CLOSED SLICE `P5-S27A-green` CARRIES **45 FAILED TOOL EXECUTIONS OUT OF 1,031 ROWS** (FAILURE BUCKET MIX: `other` 23, `search` 10, `read` 9, `edit` 3); THE REPO-WIDE LEDGER CARRIES **6,024 ROWS**. **THESE ARE TOOL-SURFACE FAILURES (SEARCH / READ / EDIT), NOT VALIDATION FAILURES** — `artifacts/p5-s27a-green/jest-focused.json` REPORTS `success: true`, 47 OF 47 TESTS PASSED, 0 FAILED, 2 SUITES, AND THE ARCHIVED 8-COMMAND LEDGER IS GREEN ON EVERY COMMAND. **NO `validation.failed` COUNTER EXISTS FOR THIS PLAN** — THE COMPANION LOG CARRIES **NO** CANONICAL `telemetry_ledger:` BLOCK (THE ONLY TWO MATCHES FOR THAT STRING IN THIS FILE ARE THE PROSE OF THIS BATCH THAT DESCRIBES THE GAP) — SO THAT COUNTER IS **NULL, NOT ZERO**: AN EXPLICIT GAP, NOT SILENCE.
+
+**unavailable data:** `logs/telemetry/probe-attribution-sources.json` REPORTS `llm_token_consumption` **UNAVAILABLE** (THE REPOSITORY CANNOT REACH THE HOST MODEL ACCOUNTING) AND `session_to_slice_binding` **UNAVAILABLE** (NO DOCUMENTED SESSION-ID VARIABLE AND NO DISPATCH-TIME PRODUCER); `logs/telemetry/settings.json` DECLARES `enabled: true` WITH `signals.traces/metrics/logs` ALL TRUE; AND THIS LANE'S OWN `get_slice_context` CALLS RETURNED `usage.available: false` WITH `unavailable_reason: delivered_token_count_unavailable`. THE `duration_ms`, `runtime.heap_used_bytes`, `runtime.rss_bytes` AND `usage.token_usage.total_tokens` AXES ARE **UNAVAILABLE FOR THIS PLAN** (NO `telemetry_ledger:` BLOCK). THE PROBE'S `slice_duration`, `context_tokens_delivered` AND `tool_executions` SIGNALS ARE `demonstrated` — I.E. THE SOURCE EXISTS AND IS READABLE, **NOT** THAT A VALUE WAS CAPTURED FOR THIS SLICE.
+
+**anomalies:** `logs/telemetry/trace.jsonl` HOLDS **9** RECORDS AND **EVERY ONE** CARRIES THE IDENTICAL `duration_ms: 250` (A CONSTANT STUB, NOT A MEASURED SPAN), AND `logs/telemetry/log.jsonl` AND `logs/telemetry/metric.jsonl` EACH HOLD **9** BARE `name` + `neat.telemetry.signal` STUBS WITH **NO MEASUREMENT FIELDS AT ALL** — INCONSISTENT WITH THE ENABLED-ALL-SIGNALS POSTURE IN `settings.json` (A DECLARED EXPORTER POSTURE AGAINST 27 OBSERVED TELEMETRY RECORDS AND 6,024 SLICE-LEDGER ROWS). THE `otel_state` (STALE | CORRUPT | NO-DATA) AND `measurement_state: CORRUPT` CLASSIFIERS ARE **NOT APPLICABLE** BECAUSE THIS PLAN OWNS NO `telemetry_ledger:` BLOCK — REPORTED AS AN **EXPLICIT GAP**, NOT SILENCE.
+
+**optimization:** `logs/slice-ledger/tool-executions.jsonl` — THE `P5-S27A-green` BUCKET MIX IS `search` 311 / `read` 298 / `exec` 184 / `other` 146 / `edit` 92, I.E. **609 OF 1,031 ROWS (59.1%)** ARE RETRIEVAL AGAINST **92 EDITS (8.9%)** — THE SLICE COST WAS DOMINATED BY DISCOVERY, NOT BY WRITES; THE 45 FAILURES CONCENTRATE IN THE PROBE-SHAPED BUCKETS (`other` 23, `search` 10, `read` 9), THE SAME SHAPE SEEN ON THE PREVIOUS `P5-S27A-overlay` LANE — A READ-HEAVY, TOOL-PROBE-HEAVY COST PROFILE, NOT A VALIDATION-COST PROFILE.
+
+**K-3 — THE CORTEX INDEX REFRESH AND THE FRESHNESS PROOF.** `node rag-index/build-index.mjs` EXIT 0 — "Semantic index: scanned 1867, indexed 7, skipped 1860, chunks 2823" (39,997 ms). `node scripts/agent-customization/gates/cortex-index.gate.mjs --json` (WITH `TURSO_DATABASE_URL` AND `TURSO_SYNC_URL` UNSET, THE STANDING WORKAROUND FOR THE LIBSQL `sync error: io: msg=metadata file exists` FAULT) → `pass: true`, `index_fresh: true`, `index_documents: 1867`, `corpus_mcp_alive: true`, `workflow_mcp_alive: true`, `snapshot_indexed_at: 2026-11-29T00:16:08.268Z`, AND **`stalePaths: []` FOR EVERY FAMILY — INCLUDING `plan` AND `completed-plan`** — WITH `ts-source`, `demo`, `test`, `root-doc`, `skill`, `agent` AND `copilot-instructions` ALL `fresh: true`.
+
+**THE OPERATIVE FRESHNESS PROOF FOR THE SETTLED BYTES (INCLUDING THIS APPEND) IS THE `build-index` + `cortex-index` ROUND EXECUTED IMMEDIATELY AFTER THIS APPEND** — BECAUSE ANY WRITE TO `plans/**` RE-STALES THE `plan` FAMILY, AND A FRESHNESS CLAIM THAT PRECEDES THE APPEND IT CERTIFIES WOULD BE SELF-REFERENTIAL. THAT FINAL ROUND'S RESULT IS THE ONE REPORTED IN THE ORCHESTRATOR'S STRUCTURED OUTPUT; IT IS DELIBERATELY NOT REPRODUCED HERE.
+
+**K-4 — THE CLOSURE VERDICT AND THE TRACKER STATE AFTER THIS PASS.** THE PLAN IS **357,393 BYTES / 1,356 PHYSICAL LINES** AND ITS SHA-256 IS `78620dfadb4fe82778c802af4574dc87d0fb5a7c22dafc19b56e8cc4e2acea9` (MEASURED AFTER THE LAST PLAN WRITE; THE PLAN WAS NOT WRITTEN AGAIN AFTER THIS RECORD). THE COMPRESSION IS PROVEN: THE STEP-27A REGION (PLAN LINES 367-515 PRE-COMPRESSION — HEADING, 3 PROSE PARAGRAPHS AND THE FULL YAML PACKET WITH ITS THREE SLICE DESCRIPTORS AND TWO GATE-OUTPUT ENTRIES) MOVED BYTE-EXACT INTO SECTION H ABOVE, SHA-256 `f413b5f813224fc9ee8d55bc9f5bfa484a24baa53f6e66ef75150302b322cefb` (149 LINES / 14,350 BYTES), AND THE PLAN NOW CARRIES ONLY THE `#### Step 27A — … [DONE]` HEADING AND ITS ONE-PARAGRAPH `**Done record:**` POINTER.
+
+**THE POST-PASS TRACKER STATE IS EXACTLY ONE `[WIP]` PHASE (PHASE 5), EXACTLY ONE `[WIP]` STEP (STEP 30) AND EXACTLY ONE BARE SLICE-LEVEL `[WIP]` (`P5-S30-repin`)** — CONFIRMED BY A REGEX SWEEP OF THE PLAN AND BY `get_slice_context('P5-S30-repin')`, WHICH RESOLVES PHASE 5 `[WIP]` / STEP 30 `[WIP]` / SLICE `[WIP]` AND 5 SLICES (0 `[DONE]`, 1 `[WIP]`). THE `## Current state`, THE THREE PHASE-5 SURFACES, BOTH `placeholder_steps` ENTRIES, THE FOUR `## Handoff query` SURFACES, `plans/README.md` L8 AND `plans/Roadmap.md` L7 WERE ALL REFRESHED IN THIS PASS; THE README/ROADMAP INDEX DRIFT IS **CLOSED**.
+
+**`[WIP]` IS A BOUNDARY MARKER, NOT A GREEN LIGHT.** `P5-S30-repin` REMAINS **BLOCKED** (B-1 SCOPE/LEGACY-FLOOR, B-2 AI-CHANNEL AUTHORITY), THE SIX-EDIT CLAUSE-7 AUTHOR AMENDMENT IS STILL OWED, AND ONLY A FRESH `01-planning` VERIFICATION CARRYING `green-light: true` MAY DISPATCH `04-implementing`. THE WORKSTREAM IS **NOT** TERMINALLY CLOSED AND WAS **NOT** ARCHIVED TO `plans/completed/`.
+
+**K-5 — THE LEARNING EVENTS CAPTURED (3, APPEND-ONLY, VIA THE `learning-event-capturer` DELEGATION).** `.github/ai-learning/learning-log.jsonl` GREW FROM 28,895 TO **28,898** RAW LINES (28,892 NON-EMPTY EVENTS) AND THE THREE NEW EVENTS SIT AT LINES **28896-28898**: (1) `gate-tooling-defect` — THE `code-coverage` GATE ERRORS ON THE ABSENT `coverage/coverage-exemptions.json` — **OPEN**, OWNER `00-helping`; (2) `tooling-degradation` — THE `cortex-index` GATE IS BLOCKED BY THE LIBSQL `sync error: io: msg=metadata file exists` FAULT UNLESS `TURSO_DATABASE_URL` AND `TURSO_SYNC_URL` ARE UNSET — **OPEN**, MITIGATED THIS PASS BY THE UNSET WORKAROUND, WHICH DID REACH `index_fresh: true`; (3) `tracker-index-drift` — README/ROADMAP LAGGED ONE CLOSURE FLIP — **RESOLVED** IN THIS PASS.
+
+**K-6 — THE RESIDUAL GAPS AND THE TWO STANDING TOOLING FAULTS (DISCLOSED, NOT CONTENT FAILURES).** (a) THE `code-coverage` GATE DEFECT — STANDING `00-helping` ITEM, TOOLING, NOT CONTENT; (b) THE `cortex-index` LIBSQL FAULT — STANDING `00-helping` ITEM, WORKED AROUND HERE; (c) THE RESIDUAL GAPS OF THE CLOSED SLICE — **G1/G3/G7/G8/G9** FROM THE `browser-ui-specialist` PASS-WITH-GAPS VERDICT AND THE DOC GAPS **(c)-(h)** FROM THE `06-documenting` ROW, INCLUDING THE PLAN-LABELLED JSDOC IN THE **COMMITTED** `examples/neatRacing/physics/drift.model.ts`, WHICH IS **CARRIED, NOT PATCHED** (THE DE-LABELLING BELONGS TO THE STEP-30 LANE'S OWN SLICE, AND STEP 27A MUST NOT TOUCH RACER PHYSICS BYTES); (d) THE `plans/README.md` / `plans/Roadmap.md` INDEX DRIFT IS **CLOSED**; (e) THE PLAN-LEVEL `telemetry_ledger:` ABSENCE IS A **STANDING GAP** FOR THIS WORKSTREAM (THE LEDGER IS FORWARD-ONLY AND IS WRITTEN BY THE REPO-OWNED DONE WRITER, WHICH THIS PLAN DEFERS TO A LATER SLICE), NOT A NEW DEFECT.
+
+**K-7 — THE NEXT BOUNDARY.** THE NEXT ACTION IS THE **TRACKER-ONLY SIX-EDIT CLAUSE-7 AMENDMENT** ON STEP 30, FOLLOWED BY A **FRESH `P5-S30-repin` VERIFICATION** THROUGH `01-planning`; THE SUGGESTED NEXT AGENT IS **`01-planning`**.
+
+**K-8 — THE STEP-30 PAUSE CLOSE-OUT (2026-11-29, THE `01-planning` (Tier 1) AUTHOR INSTANCE OF THE BLOCKING TELEMETRY-REPAIR PLAN).** THIS TRACKER IS **PAUSED**; STEP 30 IS **NOT** THE ACTIVE BOUNDARY. THE NEXT BOUNDARY IS THE FRESH INDEPENDENT `01-planning` VERIFICATION INSTANCE FOR `plans/telemetry-repair.plans.md` (PLAN ID `telemetry-repair`, TOP-LEVEL `[WIP]`, ONE PHASE, FOUR STEPS, SIXTEEN SLICES, ACTIVE SLICE `TR-S1-red`).
+
+**THE FOUR-TOKEN FLIP.** THE PLAN `**Status:**`, THE PHASE-5 YAML STATUS, THE STEP-30 YAML STATUS AND THE `P5-S30-repin` SLICE TOKEN ARE NOW **ALL `[PLANNED]`**; `P5-S30-repin` IS A **NON-DISPATCHABLE BOUNDARY MARKER**, NOT A GREEN LIGHT; IT RETAINS ITS BLOCKED SCOPE/LEGACY-FLOOR AND AI-CHANNEL VERDICT, WHICH ARE **NOT** CLEARED; AND `pre_execute_hook` REMAINS BOUND TO IT BUT MUST NOT BE FIRED WHILE THE PAUSE HOLDS. THE 2026-11-28 SCOPED `green-light: true` FOR `P5-S30-repin` IS **NOT RETRACTED** BUT IS **HELD** — A GREEN LIGHT IS SCOPED TO ITS OWN SLICE AND IS SPENT WITH IT, AND THE SLICE WAS NEVER DISPATCHED.
+
+**THE RESUME INVARIANT (DURABLE).** THE FLIP LEAVES THIS TRACKER WITH **ZERO `[WIP]` PHASES**, WHICH IS CORRECT FOR A NON-ACTIVE PLAN BUT MEANS IT MUST NOT BE RESOLVED AS THE ACTIVE PLAN WHILE THE PAUSE HOLDS — `scripts/agent-customization/mcp/mcp-plan-utils.mjs:120-122` THROWS `Expected exactly one [WIP] phase ... found 0` IF IT IS. `data/mcp-session-override.json` WAS REPOINTED TO `plans/telemetry-repair.plans.md`, WHICH IS WHAT KEEPS THE LIVE WORKFLOW/VALIDATION MCP ON THE NEW LANE; WITHOUT THAT REPOINT EVERY WORKFLOW/VALIDATION MCP CALL WOULD THROW. ON RESUME, THE RESUMER MUST FLIP THE PHASE-5 TOKEN AND THE STEP-30 TOKEN BACK TO `[WIP]` **TOGETHER IN ONE EDIT**: A HALF-FLIP LEAVES A `[WIP]` PHASE WITH NO `[WIP]` STEP, AND `mcp-plan-utils.mjs:153-155` THROWS `Phase N is [WIP] but has no [WIP] step` ON THAT SHAPE.
+
+**THE MEASURED JUSTIFICATION (R1 AND R2 ARE ONE DEFECT).** (a) THE `slice-ledger` GATE COMPUTES `vacuous = inScope.length === 0` (`scripts/agent-customization/gates/slice-ledger.gate.mjs:317`) AND EMITS `verdict: VACUOUS, checked: 0` WITH REASON `no-done-slice-in-scope` (`:330`, `:63`) — **THE CLOSED `P5-S27A-green` LANE ALREADY RECORDED EXACTLY THAT VACUOUS PASS**, SO A CLOSURE THAT MEASURED NOTHING LOOKED IDENTICAL TO A CLOSURE THAT MEASURED EVERYTHING. (b) THE `cortex-index` GATE CANNOT PRODUCE JSON ON THIS HOST BECAUSE THE GATE CHILD INHERITS THE AMBIENT `.env` (`neataptic-gate-mcp.mjs:253-262` SPAWNS WITH NO `env` KEY) WHILE `scripts/mcp-semantic/tools/cortex-db.mjs:56-57` RETURNS THE AMBIENT `TURSO_DATABASE_URL` VERBATIM (DISCARDING ITS OWN `databasePath` ARGUMENT, CONTRARY TO ITS JSDoc AT `:41-46`) AND `:102` ATTACHES THE REMOTE SYNC URL UNCONDITIONALLY — **THE ONLY PRODUCTION `createClient` SITE IN THE REPO THAT DOES SO**. THE GATE THEREFORE DIES ON NATIVE `libsql` (WINDOWS ERROR 123) WHILE THE `cortex` MCP SERVER IS **HEALTHY** (1 868 DOCUMENTS / 23 597 CHUNKS) AND `cortex-mcp-smoke.mjs:15-18` REPORTS "Semantic index is missing or empty" FOR THAT POPULATED INDEX — **THE EXACT INVERSE OF THE TRUTH**. (c) THE SAME DEFECT IS WHY THE DELIVERED-CONTEXT TOKENS ARE `null`: THE IN-PROCESS `searchContext` THAT `scripts/agent-customization/mcp/neataptic-workflow-mcp.mjs:1512` CALLS **REJECTS WITH `SERVER_ERROR` (HTTP STATUS 404)** WHEN THE AMBIENT `TURSO_*` VARIABLES ARE INHERITED AND RETURNS **`token_count: 2466, chunks_in_context: 7`** WITH THE SAME QUERY, THE SAME FILTER AND NOTHING ELSE CHANGED ONCE THEY ARE CLEARED; THE REASON-LESS CATCH AT `:1513-1515` THEN DISCARDS THE ERROR AND `emptyRagContext` (`:2252-2260`) REPORTS A MEASURED ZERO WHOSE `token_count_measured` IS `false`, WHICH IS WHY THE LEDGER RECORDS `usage.available: false` / `unavailable_reason: delivered_token_count_unavailable`. **R1 AND R2 ARE ONE DEFECT WITH ONE FIX.**
+
+**THE PAUSE ACT WAS TRACKER-ONLY.** THIS TRACKER, `plans/README.md`, `plans/Roadmap.md`, THIS COMPANION LOG AND `data/mcp-session-override.json` ONLY — NO RACER PRODUCTION, TEST, SPEC, BUNDLE OR GENERATED-DOC BYTE, NO IMPLEMENTATION DISPATCHED, NO SELF-DISPATCHED PATCH CYCLE, NO BROWSER/CHROME, NO MUTATING GIT COMMAND; IT GRANTED `green-light: false` FOR EVERY SLICE OF THIS PLAN AND FOR EVERY SLICE OF THIS TRACKER. **NO `telemetry_ledger:` BLOCK WAS WRITTEN** — THE LEDGER IS FORWARD-ONLY AND IS WRITTEN BY THE REPO-OWNED DONE WRITER, WHICH IS EXACTLY WHAT THE NEW PLAN'S `TR-S3-closure` LANE OWNS.
+
+**THE GATES RUN AGAINST THE PAUSE.** THE ONE CONSOLIDATED `slice-advancement` GATE (`slice-id: TR-S1-red`; `--plan= plans/telemetry-repair.plans.md`) RETURNED **PASS** AT **FULL** SEVERITY WITH `failedGates: []`, `erroredGates: ["code-coverage"]` AND `timedOutGates: []` — THE `code-coverage` ERROR IS THE **PRE-EXISTING, REPO-WIDE** UNTRACKED-EXEMPTIONS DEFECT DESCRIBED IN K-6(a), NOT A PROPERTY OF THIS PAUSE. `validate-plan-sync.mjs` RETURNED **PASS** FOR BOTH `plans/telemetry-repair.plans.md` (`WIP`) AND THIS TRACKER (`PLANNED`); `npm run plans:stale-wip:gate` RETURNED **PASS** (`stalePlans: []`, 7 PLANS CHECKED); THE `cortex-index` GATE RETURNED `pass: true`, `index_fresh: true`, `index_documents: 1870`, `corpus_mcp_alive: true`, `workflow_mcp_alive: true` WITH THE THREE AMBIENT `TURSO_*` VARIABLES CLEARED; AND THE `learning-event` GATE RETURNED **PASS** (`eventCount == rawLineCount`).
+
+**THE TWO LEARNING EVENTS THIS PASS ADDED** (APPEND-ONLY, VIA `learning-event-capturer`): `learn-20261129-telemetry-repair-a-plan-can-pass-every-content-gate-and-still-be-unloadable-by-the-workflow-mcp` (LINKED TO `learn-20261111-p5s27-gate-mcp-heading-parser-divergence`) AND `learn-20261129-telemetry-repair-the-consolidated-code-coverage-sub-gate-errors-on-every-full-run-because-it-references-an-untracked-exemptions-file` (LINKED TO THE TWO PRIOR `code-coverage` EXEMPTIONS EVENTS NAMED IN K-5). THE `05-green-testing` GREEN LANE FOR `P5-S27A-green` IS **CLOSED AND MUST NOT BE RE-RUN**; THE BROWSER EVIDENCE IS ALREADY MINIMIZED TO EIGHT SCREENSHOTS AND ONE REAL VISIBLE-BACKGROUND PROOF.
+

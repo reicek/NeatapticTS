@@ -71,6 +71,20 @@ the mandate.
 6. **Bounded fan-out.** Never saturate the sub-agent pool. Reserve at least
    one slot for the orchestrator, size the fan-out to the task rather than to
    the number of free slots, and queue the remainder.
+7. **~20-minute slice target; hard stop at >30 minutes.** A slice is one
+   thin objective and SHOULD land inside the ~20-minute target; a slice whose
+   estimate exceeds that target MUST be split **before dispatch**. An instance
+   still running past **30 minutes** from dispatch is over budget: order the
+   stop, capture its structured handoff (gap report), and dispatch a **fresh**
+   instance seeded with that report. There is no grace extension for an
+   instance that "still looks busy".
+8. **Long-running commands run alone.** A long-running command — broad test
+   suite, whole-repo build or lint, RAG indexing — MUST NOT be bundled with
+   other slice work. Dispatch a **dedicated fresh agent** whose only
+   objective is that command; it returns the command, exit code, failing test
+   names, and artifact path — nothing else. The orchestrator never runs a long
+   command inline while slice work is live. Targeted tests (< ~5 min) that
+   validate the slice's own files stay with the slice owner.
 
 `write_agent` is permitted **only** to deliver a small clarification to an
 agent that is still inside its own assignment scope (for example, "answer
@@ -106,7 +120,7 @@ Plans follow **phases → steps → slices** (SOLID applied to planning):
 - **Step compression** — when a step is `[DONE]`, move its details to
   `.logs.md` and keep a compact reference in the plan.
 
-Full rules in the `execute` skill Section 2.3.
+Full rules in the `execute` skill §5 (Planning Structure & Pragmatic Mode).
 
 ## RAG-Based Dispatch Policy
 
@@ -119,7 +133,7 @@ only a slice ID and a minimal instruction to load context via RAG.**
 - `00-helping` (unplanned issues) and `01-planning` (creates plans) are the
   only agents exempt from RAG-based dispatch.
 
-Full policy in the `execute` skill Section 2.2.
+Full policy in the `execute` skill §4 (RAG-Based Dispatch).
 
 ## Planning Verification Loop
 
@@ -152,14 +166,15 @@ ceremony — broad slices mean one dispatch per phase, every dispatch is a
 FRESH instance (agents are never reused or recycled), and the
 plan-verification green-light cycle may be bypassed when the plan authorizes
 it. Pragmatic mode is plan-scoped, not global. Full policy in the `execute`
-skill Section 2.4.
+skill §5 (Planning Structure & Pragmatic Mode).
 
 When a slice, step, phase, or whole plan completes, the orchestrator MUST
 update the active plan file with the latest details before advancing or
 handing off: status transitions, what changed, evidence (passing
 validation commands), removals, and the next boundary to resume from. A stale
 plan poisons every subsequent RAG dispatch. Full policy in the `execute` skill
-Section 5.9. Under pragmatic mode the update is simplified but not skipped.
+§13 (Plan Update at End). Under pragmatic mode the update is simplified but not
+skipped.
 
 ## Orchestration Doctrine
 
@@ -206,25 +221,28 @@ the execution form of the doctrine above:
 An RPE violation is a workflow defect: narrow the packet, stop the
 forwarding agent, serialize the write, or re-dispatch a fresh instance.
 
-## Background Agent Polling Interval
+## Background Agent Waiting
 
-When waiting for background agents, use `read_agent` with `timeout: 1800` (30
-minutes). Do NOT poll with short 3-minute timeouts — agents need 10–25+ minutes
-for complex slices, and frequent polling wastes orchestrator turns.
+The orchestrator **waits for the completion notice**. It does not poll. A
+background agent's result arrives as an automatic notification, and that
+notice — not a status query — is what releases the next step.
 
-The orchestrator is automatically notified when a background agent completes, so
-polling is only a safety net. If an agent hasn't completed after 30 minutes,
-check its `tool_calls_completed` count: if it's increasing, the agent is still
-making progress; if it's been static across multiple polls, the agent may be
-stuck and should be stopped.
+Do NOT issue repeated `read_agent` calls against the same `agent_id`: no
+3-minute cadence, no "is it still alive?" loop, no second and third
+confirmation reads. At most one observation call per agent is allowed, and
+only to retrieve a finished result after the notice, to capture a hard-stop
+handoff, or to take a single blocking `read_agent` with `wait: true` when
+the orchestrator has nothing else to do. A `read_agent` call is read-only and
+must never be used to nudge a running instance to continue.
 
-This interval compensates for slow server speeds and gives agents time to clear
-complex work without wasting orchestrator turns on frequent polling. Full
-policy in the `execute` skill Section 5.5.
+Full policy in the `execute` skill (§9.2 Completion-Notice-First Waiting,
+§12 Background Agent Waiting).
 
-When an agent is static across multiple polls, it has exceeded its time
-budget: stop it, capture its gap report, and dispatch a **fresh** instance
-seeded with that report (Doctrine Rule 5).
+When an instance is still running **past 30 minutes** from dispatch, it has
+exceeded its time budget: order the stop, capture its structured handoff
+(gap report), and dispatch a **fresh** instance seeded with that report
+(Doctrine Rule 5). There is no grace extension for an agent that "still
+looks busy".
 
 ---
 

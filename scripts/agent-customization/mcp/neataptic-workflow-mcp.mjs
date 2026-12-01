@@ -34,6 +34,7 @@ import { pathToFileURL } from 'node:url';
 import {
   deleteDispatchRecord,
   FORBIDDEN_VALUE_PATTERNS,
+  readDispatchRecord,
   scanPersistedText,
   writeDispatchRecord,
 } from '../../telemetry/telemetry-contract.mjs';
@@ -192,6 +193,38 @@ const REASON_COUNT_UNAVAILABLE = 'delivered_token_count_unavailable';
  * @type {string}
  */
 const REASON_MODEL_CONSUMPTION_UNAVAILABLE = 'model_consumption_unavailable';
+
+/**
+ * Reason token: the corpus lookup itself failed.
+ *
+ * The search call threw, so NO context was retrieved and NO count was
+ * measured. The token names the proximate cause instead of letting an empty
+ * context masquerade as a measured zero.
+ *
+ * @type {string}
+ */
+const REASON_CORPUS_SEARCH_FAILED = 'corpus_search_failed';
+
+/**
+ * Reason token: no corpus client was available for the lookup.
+ *
+ * The search client was absent, so the lookup never ran and no count was
+ * measured.
+ *
+ * @type {string}
+ */
+const REASON_CORPUS_CLIENT_UNAVAILABLE = 'client_unavailable';
+
+/**
+ * Reason token: the corpus answered, but nothing in scope matched.
+ *
+ * The lookup SUCCEEDED and the response carried no numeric `token_count`, and
+ * no chunk survived the scope filter, so the delivered count is unknown rather
+ * than zero.
+ *
+ * @type {string}
+ */
+const REASON_NO_MATCHING_CHUNK_IN_SCOPE = 'no_matching_chunk_in_scope';
 
 /**
  * The shape a machine-stable reason token must have.
@@ -604,17 +637,23 @@ export function toStableReasonToken(reason) {
  *
  * The block has ONE reason key, `unavailable_reason`, and it explains the
  * counter's OWN availability. When the counter is UNAVAILABLE the reason
- * explains why the DELIVERED count is unavailable - the probe could not be
- * read, the probe marked the delivered source unavailable, or the count could
- * not be measured in this call. When the counter is AVAILABLE the delivered
- * count is measured and the slot carries the MODEL-consumption reason, because
- * the model fields stay `null` and an explicit reason is required for them.
+ * explains why the DELIVERED count is unavailable - the corpus lookup failed
+ * or was impossible, the probe could not be read, the probe marked the
+ * delivered source unavailable, or the count could not be measured in this
+ * call. When the counter is AVAILABLE the delivered count is measured and the
+ * slot carries the MODEL-consumption reason, because the model fields stay
+ * `null` and an explicit reason is required for them.
  *
- * @param {{ available: boolean, deliveredSignal: Record<string, unknown> | null, deliveredReason: string | null, modelReason: string | null }} params - The reason inputs.
+ * A corpus reason WINS over the content-free
+ * `delivered_token_count_unavailable` token: it is the proximate, call-scoped
+ * cause of the missing count, so it names the failure an operator can act on.
+ *
+ * @param {{ available: boolean, deliveredSignal: Record<string, unknown> | null, deliveredReason: string | null, modelReason: string | null, contextReason?: string | null }} params - The reason inputs.
  * @param {boolean} params.available - Whether the delivered count is available.
  * @param {Record<string, unknown> | null} params.deliveredSignal - The probe signal for the delivered-token source.
  * @param {string | null} params.deliveredReason - The machine-stable reason of the delivered signal, if it has one.
  * @param {string | null} params.modelReason - The machine-stable reason of the model-consumption signal, if it has one.
+ * @param {string | null} [params.contextReason] - The machine-stable reason of the corpus lookup, already reduced to a stable token by the caller.
  * @returns {string} The machine-stable reason token.
  * @example
  * resolveUnavailableReason({ available: true, deliveredSignal: null, deliveredReason: null, modelReason: null });
@@ -625,9 +664,13 @@ function resolveUnavailableReason({
   deliveredSignal,
   deliveredReason,
   modelReason,
+  contextReason,
 }) {
   if (available) {
     return modelReason ?? REASON_MODEL_CONSUMPTION_UNAVAILABLE;
+  }
+  if (contextReason) {
+    return contextReason;
   }
   if (!deliveredSignal) {
     return REASON_PROBE_UNREADABLE;
@@ -654,11 +697,12 @@ function resolveUnavailableReason({
  * machine-stable token: a probe reason is copied only when it is ALREADY such
  * a token, and free text is never persisted.
  *
- * @param {{ tokenCount?: number, measured?: boolean, deliveredSignal?: Record<string, unknown> | null, modelSignal?: Record<string, unknown> | null }} [params] - The measurement inputs.
+ * @param {{ tokenCount?: number, measured?: boolean, deliveredSignal?: Record<string, unknown> | null, modelSignal?: Record<string, unknown> | null, contextReason?: string | null }} [params] - The measurement inputs.
  * @param {number} [params.tokenCount] - The delivered-token count of this call.
  * @param {boolean} [params.measured] - Whether the count was actually measured in this call.
  * @param {Record<string, unknown> | null} [params.deliveredSignal] - The probe signal for the delivered-token source.
  * @param {Record<string, unknown> | null} [params.modelSignal] - The probe signal for the model consumption.
+ * @param {string | null} [params.contextReason] - The raw reason of the corpus lookup; it is reduced to a machine-stable token in this function, so free text is never persisted.
  * @returns {Record<string, unknown>} The measurement block.
  * @example
  * buildDeliveredTokenUsage({ tokenCount: 1200, measured: true, deliveredSignal: { verdict: 'demonstrated' } });
@@ -669,6 +713,7 @@ export function buildDeliveredTokenUsage({
   measured,
   deliveredSignal,
   modelSignal,
+  contextReason,
 } = {}) {
   const sourceIsDemonstrated = deliveredSignal?.verdict === 'demonstrated';
   const countIsMeasured = measured === true && Number.isFinite(tokenCount);
@@ -682,6 +727,7 @@ export function buildDeliveredTokenUsage({
     modelSignal && modelSignal.verdict === 'unavailable'
       ? toStableReasonToken(modelSignal.reason)
       : null;
+  const stableContextReason = toStableReasonToken(contextReason);
 
   return {
     available,
@@ -696,6 +742,7 @@ export function buildDeliveredTokenUsage({
       deliveredSignal,
       deliveredReason,
       modelReason,
+      contextReason: stableContextReason,
     }),
   };
 }
@@ -805,6 +852,44 @@ function isSafeIdentity(identity) {
 }
 
 /**
+ * Read the monotonic base that a slice identity already owns on disk.
+ *
+ * The monotonic base belongs to the SLICE, not to the last heartbeat: the
+ * producer writes the transient dispatch record of a slice on EVERY heartbeat
+ * of that slice, and the contract helper that writes the record stamps a
+ * FRESH base whenever the caller omits one. The producer therefore reads the
+ * record that is already on disk for that identity and passes the base it
+ * carries through to the writer, so the measured window starts at the FIRST
+ * dispatch of the slice identity instead of at the last heartbeat.
+ *
+ * The read FAILS OPEN: a missing, corrupt or unreadable record owns no base
+ * yet, and the writer then stamps a fresh one exactly as it did before, so a
+ * first dispatch keeps its own fallback. The preserved base is passed
+ * through VERBATIM - it is a hex nanosecond counter, and re-encoding it would
+ * change the value the writer measures from.
+ *
+ * @param {{ plan_id: string, slice_id: string }} identity - The persisted identity.
+ * @param {string | undefined} directory - The dispatch-record directory override.
+ * @returns {string | undefined} The preserved base, or undefined when the slice owns none yet.
+ */
+function readPreservedDispatchBase(identity, directory) {
+  try {
+    const read = readDispatchRecord(
+      identity,
+      directory ? { directory } : undefined,
+    );
+    if (read.status !== 'OK' || !read.record) {
+      return undefined;
+    }
+    const base = read.record.started_monotonic_ns;
+    return typeof base === 'string' && base.length > 0 ? base : undefined;
+  } catch {
+    // Best-effort read: a record that cannot be read simply owns no base yet.
+    return undefined;
+  }
+}
+
+/**
  * Sweep the written dispatch record and delete it when it violates the contract.
  *
  * The pre-write identity check covers the two identity fields, but the record
@@ -849,12 +934,24 @@ function sweepDispatchRecord(recordPath, identity, directory) {
  * The written record is swept with the contract's own scanner afterwards, and
  * a record that trips the deny-list is deleted.
  *
- * @param {{ planPath?: string, sliceId?: string, declaredSliceId?: string, tokenCount?: number, measured?: boolean, probeReader?: Function, dispatchRecordDirectory?: string, observationLogPath?: string }} [params] - The dispatch inputs.
+ * The monotonic base belongs to the SLICE, not to the last heartbeat: the
+ * producer writes the dispatch record of a slice on EVERY heartbeat of that
+ * slice identity, so before the write it reads the record that is already on
+ * disk and passes the base it carries through to the writer. Every heartbeat
+ * of a slice identity therefore measures from the FIRST dispatch of that
+ * identity, while `dispatch_seq` and `context_tokens_delivered` are always
+ * refreshed from the incoming heartbeat. A slice that owns no base yet - a
+ * first dispatch, or a record that cannot be read - falls through to the
+ * writer's own fresh stamp, which is the unchanged fallback of the contract
+ * helper.
+ *
+ * @param {{ planPath?: string, sliceId?: string, declaredSliceId?: string, tokenCount?: number, measured?: boolean, contextReason?: string | null, probeReader?: Function, dispatchRecordDirectory?: string, observationLogPath?: string }} [params] - The dispatch inputs.
  * @param {string} [params.planPath] - The plan the slice belongs to.
  * @param {string} [params.sliceId] - The dispatched slice identifier.
  * @param {string} [params.declaredSliceId] - The plan-declared slice identifier of the resolved descriptor.
  * @param {number} [params.tokenCount] - The delivered-token count of this call.
  * @param {boolean} [params.measured] - Whether the count was actually measured in this call.
+ * @param {string | null} [params.contextReason] - The machine-stable reason of the corpus lookup, if it has one.
  * @param {Function} [params.probeReader] - The attribution probe reader.
  * @param {string} [params.dispatchRecordDirectory] - The dispatch-record directory override.
  * @param {string} [params.observationLogPath] - The observation log path override.
@@ -869,6 +966,7 @@ export async function produceSliceDispatch({
   declaredSliceId,
   tokenCount,
   measured,
+  contextReason,
   probeReader = readAttributionProbeReport,
   dispatchRecordDirectory,
   observationLogPath,
@@ -890,6 +988,7 @@ export async function produceSliceDispatch({
     measured,
     deliveredSignal,
     modelSignal,
+    contextReason,
   });
 
   const directory = resolveDispatchDirectory(dispatchRecordDirectory);
@@ -904,12 +1003,17 @@ export async function produceSliceDispatch({
   let recordPath = null;
   if (isSafeIdentity(identity)) {
     try {
+      const record = {
+        ...identity,
+        context_tokens_delivered: usage.context_tokens_delivered,
+        dispatch_seq: dispatchSeq,
+      };
+      const preservedBase = readPreservedDispatchBase(identity, directory);
+      if (preservedBase !== undefined) {
+        record.started_monotonic_ns = preservedBase;
+      }
       recordPath = writeDispatchRecord(
-        {
-          ...identity,
-          context_tokens_delivered: usage.context_tokens_delivered,
-          dispatch_seq: dispatchSeq,
-        },
+        record,
         directory ? { directory } : undefined,
       );
       recordPath = sweepDispatchRecord(recordPath, identity, directory);
@@ -1183,6 +1287,7 @@ async function buildSliceContextWindow(
     declaredSliceId: resolveDeclaredSliceId(descriptor),
     tokenCount: ragContext.token_count,
     measured: ragContext.token_count_measured === true,
+    contextReason: ragContext.unavailable_reason,
     probeReader: telemetryOptions.attributionProbeReader,
     dispatchRecordDirectory: telemetryOptions.dispatchRecordDirectory,
     observationLogPath: telemetryOptions.observationLogPath,
@@ -1217,7 +1322,7 @@ async function buildSliceContextWindow(
  * @param {Record<string, unknown>} descriptor - Resolved slice descriptor.
  * @param {string} sliceId - Exact slice identifier requested.
  * @param {string} planPath - Repo-relative plan path used for the lookup.
- * @param {{ query?: string, text?: string, chunks?: Array<Record<string, unknown>>, token_count?: number, token_count_measured?: boolean, dense_state?: string, truncated?: boolean, follow_up_refs?: Array<Record<string, unknown>> }} [ragContext] - RAG context from Cortex.
+ * @param {{ query?: string, text?: string, chunks?: Array<Record<string, unknown>>, token_count?: number | null, token_count_measured?: boolean, unavailable_reason?: string | null, dense_state?: string, truncated?: boolean, follow_up_refs?: Array<Record<string, unknown>> }} [ragContext] - RAG context from Cortex.
  * @param {Record<string, unknown>} usage - The delivered-token measurement block of the dispatch.
  * @returns {Record<string, unknown>} Self-contained slice context window.
  */
@@ -1275,7 +1380,12 @@ function buildCompactSliceResponse(
       query: withDefault(rag.query, null),
       text: withDefault(rag.text, ''),
       chunks: ensureArray(rag.chunks),
-      token_count: withDefault(rag.token_count, 0),
+      // `withDefault(rag.token_count, 0)` would FABRICATE a zero from an
+      // unmeasured count: `null ?? 0` is `0`. An unretrievable context must
+      // report `null` and name its reason instead.
+      token_count: rag.token_count ?? null,
+      token_count_measured: rag.token_count_measured === true,
+      unavailable_reason: rag.unavailable_reason ?? null,
       dense_state: withDefault(rag.dense_state, null),
       truncated: rag.truncated === true,
       follow_up_refs: ensureArray(rag.follow_up_refs),
@@ -1287,6 +1397,12 @@ function buildCompactSliceResponse(
   // rest of the payload has to fit into.
   const usageBytes = Buffer.byteLength(JSON.stringify({ usage }), 'utf8');
   const reservedBudget = ENFORCEMENT_BUDGET - usageBytes;
+
+  // `context.token_count_measured` and `context.unavailable_reason` live INSIDE
+  // `basePayload.context`, so their bytes are ALREADY counted by the
+  // `JSON.stringify(basePayload)` measurement below and must NOT be reserved a
+  // second time; only the truncation boundary moves by their own size, and the
+  // "payload fits the budget" invariant is unchanged.
 
   const serialized = JSON.stringify(basePayload);
   if (Buffer.byteLength(serialized, 'utf8') <= reservedBudget) {
@@ -1465,15 +1581,18 @@ function buildSliceInstructions(descriptor, sliceId) {
  *
  * Builds a query from the slice title, goal, acceptance criteria, and files to
  * change, then calls the injectable `searchContextFn`. Normalizes the response
- * into a bounded `{ query, text, chunks, token_count, dense_state, truncated,
- * follow_up_refs }` shape. When the search function is unavailable or returns
- * no usable results, an empty (but well-formed) context block is returned so
- * the dispatch packet remains self-contained.
+ * into a bounded `{ query, text, chunks, token_count, token_count_measured,
+ * unavailable_reason, dense_state, truncated, follow_up_refs }` shape. When the
+ * search function is unavailable, throws, or returns nothing in scope, an empty
+ * (but well-formed) context block is returned so the dispatch packet remains
+ * self-contained - and that block carries the machine-stable reason token that
+ * names WHY the context is missing, plus a `null` token count instead of a
+ * fabricated zero.
  *
  * @param {Record<string, unknown>} descriptor - Resolved slice descriptor.
  * @param {string} sliceId - Exact slice identifier.
  * @param {Function} [searchContextFn] - Injectable Cortex search_context implementation.
- * @returns {Promise<{ query: string, text: string, chunks: Array<Record<string, unknown>>, token_count: number, token_count_measured: boolean, dense_state: string | null, truncated: boolean, follow_up_refs: Array<Record<string, unknown>> }>} RAG context block.
+ * @returns {Promise<{ query: string, text: string, chunks: Array<Record<string, unknown>>, token_count: number | null, token_count_measured: boolean, unavailable_reason: string | null, dense_state: string | null, truncated: boolean, follow_up_refs: Array<Record<string, unknown>> }>} RAG context block.
  */
 async function fetchSliceContext(
   descriptor,
@@ -1492,7 +1611,7 @@ async function fetchSliceContext(
   const isTdd = isTddSlice(descriptor);
 
   if (typeof searchContextFn !== 'function') {
-    return emptyRagContext(primaryQuery);
+    return emptyRagContext(primaryQuery, REASON_CORPUS_CLIENT_UNAVAILABLE);
   }
 
   const baseOptions = {
@@ -1512,7 +1631,7 @@ async function fetchSliceContext(
       responses.push(await searchContextFn({ ...baseOptions, query }));
     }
   } catch {
-    return emptyRagContext(primaryQuery);
+    return emptyRagContext(primaryQuery, REASON_CORPUS_SEARCH_FAILED);
   }
 
   /** @type {Record<string, unknown> | null} */
@@ -1851,12 +1970,22 @@ async function fetchSliceContext(
           })
           .join('\n');
 
+  // The count is MEASURED only when every ingested response carried a numeric
+  // `token_count`. An UNMEASURED count is reported as `null` - never as a
+  // fabricated `0` - and the block names the reason it is unavailable.
+  const unavailableReason = tokenCountMeasured
+    ? null
+    : chunks.length === 0
+      ? REASON_NO_MATCHING_CHUNK_IN_SCOPE
+      : REASON_COUNT_UNAVAILABLE;
+
   return {
     query: primaryQuery,
     text,
     chunks: chunks.map(({ text: _text, ...meta }) => meta),
-    token_count: tokenCount,
+    token_count: tokenCountMeasured ? tokenCount : null,
     token_count_measured: tokenCountMeasured,
+    unavailable_reason: unavailableReason,
     dense_state: denseState,
     truncated,
     follow_up_refs: followUpRefs,
@@ -2246,18 +2375,23 @@ function buildSliceQuery(descriptor, _sliceId, planPath) {
  *
  * The context is empty because the search function was absent or threw, so the
  * token count was NOT measured: a measured zero and an unmeasured count are
- * different quantities, and only the second one is unavailable.
+ * different quantities, and only the second one is unavailable. The block
+ * therefore carries `token_count: null` - never a placeholder `0`, which
+ * would be a fabricated measurement - together with the machine-stable reason
+ * token that names WHY the context could not be retrieved.
  *
  * @param {string} query - The query that was attempted.
- * @returns {{ query: string, text: string, chunks: Array, token_count: number, token_count_measured: boolean, dense_state: null, truncated: boolean, follow_up_refs: Array }} Empty RAG context.
+ * @param {string} reason - The machine-stable reason token for the missing context.
+ * @returns {{ query: string, text: string, chunks: Array, token_count: null, token_count_measured: boolean, unavailable_reason: string, dense_state: null, truncated: boolean, follow_up_refs: Array }} Empty RAG context.
  */
-function emptyRagContext(query) {
+function emptyRagContext(query, reason) {
   return {
     query,
     text: '',
     chunks: [],
-    token_count: 0,
+    token_count: null,
     token_count_measured: false,
+    unavailable_reason: reason,
     dense_state: null,
     truncated: false,
     follow_up_refs: [],

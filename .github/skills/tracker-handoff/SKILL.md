@@ -359,6 +359,114 @@ telemetry optimization: duration_ms=1840; heap_used_bytes=41200000; bucket mix r
 - The review **never re-runs** code-level validation. It reads what already happened.
 - The review is required at slice closure and phase closure. A closure that omits it is incomplete — report `TASK_STATUS: PARTIAL`.
 
+## The Slice-Summary Contract
+
+Every tracker whose `.logs.md` companion declares a `## Slice summaries` section
+carries ONE summary per DONE slice, as a fenced `slice_summary:` block.
+
+The contract is **OPT-IN and the declaration is the trigger**. A tracker whose
+companion log declares no `## Slice summaries` section is unaffected. A tracker
+that ADOPTS the contract MUST declare that heading explicitly, and a compaction
+that CREATES the section MUST emit the heading, so the opt-in trigger actually
+fires. The declaration MUST be a **REAL heading OUTSIDE every fenced code
+block**: a heading that lies INSIDE a fenced example — of ANY language, `yaml`
+included — is part of the example and NEVER adopts the contract.
+
+### The block
+
+```yaml
+slice_summary:
+  slice_id: TR-S1-db
+  outcome: pass
+  decisions:
+    - The decision the slice took, in one line.
+    - The delivered context-token count is UNAVAILABLE with the reason delivered_token_count_unavailable, so it is reported as NULL.
+  duration_ms: 426784
+  context_tokens: null
+  tool_executions: 1490
+  evidence:
+    - plans/<Plan>.plans.md - '## Latest validation evidence', the closure record
+```
+
+- `slice_id` is the **attribution key**. It rides ALONGSIDE the six content
+  fields, exactly as a `telemetry_ledger:` block carries `slice_id` and
+  `plan_id` alongside its own payload, and it is what makes `duplicate-summary`
+  and `unknown-summary-slice` decidable.
+- The six **content** fields are exactly `outcome`, `decisions`, `duration_ms`,
+  `context_tokens`, `tool_executions` and `evidence`.
+- `outcome` is one of `pass`, `fail`, `partial`, `skipped` — never free text.
+- `decisions` is the **NON-EMPTY** list of decisions the slice took, and every
+  entry is a non-empty string. An EMPTY list is refused: a summary that states
+  no decision states no reason.
+- `duration_ms`, `context_tokens` and `tool_executions` are **measured
+  non-negative whole numbers**, and a measured `0` is **ACCEPTED** — a truthful
+  zero is a measurement, not a fabricated one. `null` is the **ONLY**
+  expression of an unavailable counter, a negative or fractional value is
+  refused, and every `null` counter MUST be named EXPLICITLY by a `decisions`
+  entry that states why it is unavailable.
+- The counter is named `tool_executions`, because the enforced ledger
+  vocabulary is `usage.tool_executions`. NEVER name it `tool_calls`.
+- `evidence` names at least one durable pointer: a log batch id, a file path or
+  a gate id.
+
+### The plain-scalar rule
+
+The shared parser `scripts/telemetry/ledger-state.mjs` (`parseYamlSubset`)
+reads a bare scalar that contains `": "` as a MAPPING, so a decision or an
+evidence entry MUST avoid the `": "` sequence (write ` - ` or ` = ` instead) or
+it must be quoted.
+
+### The unavailable-counter rule
+
+A `null` counter is HONEST and is accepted — but only when a `decisions` entry
+names that counter AND states why it is unavailable. The gate matches the name
+on a NORMALIZED form of the entry (lowercased, with every run of
+non-alphanumeric characters reduced to an underscore), so `context-token`,
+`context token` and `context_tokens` all name the same counter. The entry must
+also carry one of these reason markers:
+
+`unavailable`, `not available`, `not measurable`, `not measured`,
+`not reported`, `unknown`, `no data`.
+
+A decision that only NAMES the counter, without stating why, is refused: the
+reason is the whole point of the null. A MEASURED `0` needs no reason at all.
+
+### The forward-only rule still holds
+
+The summary contract never back-fills: a slice that closed BEFORE the
+activation marker is never demanded a summary. A tracker that adopts the
+contract carries a summary for every DONE slice that is IN SCOPE of the ledger
+contract.
+
+### The refusal reasons
+
+The gate emits exactly five reason tokens for the summary contract, and no
+others:
+
+| Reason token              | What it means                                                                    |
+| ------------------------- | -------------------------------------------------------------------------------- |
+| `missing-summary`         | an in-scope DONE slice carries no `slice_summary:` block                          |
+| `duplicate-summary`       | two blocks name the same slice                                                    |
+| `malformed-summary`       | a block does not parse, carries no mapping or declares no slice id                |
+| `unknown-summary-slice`   | a block names a slice the tracker does not carry                                  |
+| `incomplete-summary-field`| one of the six content fields is absent, invalid or misnamed                      |
+
+### The gate never reports a vacuous green
+
+`slice-ledger.gate.mjs` refuses a tracker that carries no DONE slice in scope
+with the reason `no-done-slice-in-scope`. A gate that checked NOTHING is never
+green, and there is no VACUOUS verdict any more.
+
+### Enforcement
+
+```bash
+node scripts/agent-customization/gates/slice-ledger.gate.mjs --json --plan=<active-plan-path>
+```
+
+The gate reuses the shared parser `scripts/telemetry/ledger-state.mjs`; it never
+re-implements the YAML subset, and it never rewrites the tracker or the
+companion log.
+
 ## Automation And Validation
 
 Prefer the narrowest validation that matches the tracker change. Record the
@@ -391,7 +499,9 @@ node scripts/agent-customization/gates/cortex-index.gate.mjs --json
   changed from active to terminal so stale top-level `[WIP]` markers do not
   survive.
 - Run `slice-ledger.gate.mjs` when a closed slice or phase owns telemetry ledger
-  blocks; it validates the `<Plan>.logs.md` companion ledger for that plan.
+  blocks; it validates the `<Plan>.logs.md` companion ledger for that plan and
+  enforces the slice-summary contract whenever the companion log declares a
+  `## Slice summaries` section.
 - Run `node rag-index/build-index.mjs` then `cortex-index.gate.mjs --json` after
   **any** tracker write or archive move. The `plan` and `completed-plan` families
   must report `index_fresh: true` with empty `stalePaths`.
@@ -599,6 +709,10 @@ For `.logs.md` files, prefer:
 4. no active TODO list unless the file is intentionally dual-purpose
 5. the same boundary as the closed `.plans.md` file whenever the workstream is
    complete
+6. a `## Slice summaries` section when the tracker adopts the slice-summary
+   contract — the declaration IS the opt-in trigger, so it must be present
+   whenever a `slice_summary:` block is present, as a REAL heading outside
+   every fenced code block
 
 ## Decision Tree
 

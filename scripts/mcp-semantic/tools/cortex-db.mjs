@@ -29,11 +29,77 @@ export const CORTEX_FIX_HINT = 'Run: node rag-index/build-index.mjs';
 const DEFAULT_SYNC_INTERVAL_SECONDS = 60;
 
 /**
- * Cache of `@libsql/client` `Client` instances keyed by database URL.
+ * URL schemes that `@libsql/client` accepts verbatim.
  *
- * Each unique URL gets a single cached client so repeated calls to
+ * A database string that carries one of these schemes is a URL, not a
+ * filesystem path: it must never be passed through `path.resolve` (which
+ * would mangle the scheme) nor through `pathToFileURL` (which would encode
+ * it a second time).
+ */
+const DATABASE_URL_SCHEME_PATTERN = /^(libsql|wss|ws|https|http|file):/i;
+
+/**
+ * Prefix of a `file:` URL, compared case-insensitively.
+ *
+ * A `file:` URL carries a LOCAL filesystem path, so — unlike the remote
+ * schemes carried by {@link DATABASE_URL_SCHEME_PATTERN} — it may have to be
+ * re-anchored to the repository root.
+ */
+const FILE_URL_SCHEME_PREFIX = 'file:';
+
+/**
+ * Prefix of the `file://` authority form, compared case-insensitively.
+ *
+ * `file://host/path` and `file:///C:/path` already carry their own absolute
+ * prefix, so they are never re-anchored to the repository root.
+ */
+const FILE_URL_AUTHORITY_PREFIX = 'file://';
+
+/**
+ * Absolute Windows drive path, e.g. `C:\dir\file.sqlite`.
+ *
+ * A drive letter is not a URL scheme, so a `file:` URL whose local path
+ * starts with one is already absolute.
+ */
+const WINDOWS_ABSOLUTE_PATH_PATTERN = /^[A-Za-z]:[\\/]/;
+
+/**
+ * Marker that selects the in-memory SQLite database.
+ */
+const MEMORY_DATABASE_MARKER = ':memory:';
+
+/**
+ * Separator placed between the components of a client-cache key.
+ *
+ * The unit separator (U+0000) cannot occur in a database path or a URL, so
+ * it keeps the components unambiguous when a key is parsed back into the
+ * target and the sync configuration it encodes.
+ */
+const CACHE_KEY_SEPARATOR = '\u0000';
+
+/**
+ * Sync configuration of a client that runs WITHOUT an embedded replica.
+ *
+ * An empty `syncUrl` means "no replica"; the interval is the compiled-in
+ * default and is carried in the key only so that every key has the same
+ * shape.
+ */
+const NO_SYNC_CONFIG = Object.freeze({
+  syncUrl: '',
+  syncIntervalSeconds: DEFAULT_SYNC_INTERVAL_SECONDS,
+});
+
+/**
+ * Cache of `@libsql/client` `Client` instances keyed by the database TARGET
+ * and the EFFECTIVE SYNC CONFIGURATION.
+ *
+ * Each unique combination gets a single cached client so repeated calls to
  * {@link getTursoClient} reuse the same connection rather than opening a
- * new one on every invocation.
+ * new one on every invocation. Keying on the configuration as well as the
+ * target keeps two calls that resolve to the SAME database but ask for
+ * DIFFERENT replica settings from sharing one entry — otherwise whichever
+ * call populated the cache first would silently fix the configuration for
+ * both.
  */
 const tursoClientCache = new Map();
 
@@ -41,22 +107,72 @@ const tursoClientCache = new Map();
  * Resolve the corpus database URL from an explicit override, the
  * `TURSO_DATABASE_URL` environment variable, or the compiled-in default path.
  *
- * When `TURSO_DATABASE_URL` is set (e.g. `libsql://my-db.turso.io` or
- * `file:./rag-index/data/turso-replica.sqlite`), it is returned verbatim — it is already
- * a URL, not a filesystem path, so `path.resolve` must not be applied.
+ * **Precedence, highest first:**
  *
- * When no Turso URL is configured, the compiled-in default path
- * (`defaultDatabasePath`) is used and resolved to an absolute path via
- * `path.resolve`.
+ * 1. An EXPLICIT `databasePath` argument always wins over the ambient
+ *    `TURSO_DATABASE_URL` for the DATABASE TARGET. The caller's intent is
+ *    never shadowed by the environment. The precedence is scoped to the
+ *    TARGET: the other ambient variables are not target selectors — the
+ *    ambient `TURSO_AUTH_TOKEN` is still attached to an explicit-path client
+ *    (see {@link getTursoClient}), while the ambient `TURSO_SYNC_URL` /
+ *    `TURSO_SYNC_INTERVAL` never are.
+ * 2. Only when NO explicit path is given is the ambient `TURSO_DATABASE_URL`
+ *    consulted.
+ * 3. With neither an explicit path nor an ambient Turso URL, the compiled-in
+ *    `defaultDatabasePath` is used; it is already absolute.
  *
- * @param {string | undefined} databasePath - Explicit database path override.
- * @returns {string} Database URL or absolute resolved database path.
+ * An EMPTY string counts as ABSENT: `''` is treated exactly like `undefined`,
+ * so it selects the ambient configuration rather than naming a target.
+ *
+ * **Target resolution** (applied to whichever value wins the precedence
+ * above):
+ *
+ * - `':memory:'` is returned VERBATIM.
+ * - A `file:` URL whose local path is ALREADY ABSOLUTE is returned VERBATIM —
+ *   `file::memory:`, `file:/abs/path`, `file:C:\abs\path` and
+ *   `file:///C:/abs/path` all survive untouched.
+ * - A `file:` URL whose local path is RELATIVE is anchored to the REPOSITORY
+ *   ROOT and returned as an absolute `file:` URL. A configuration string such
+ *   as `file:./rag-index/data/turso-replica.sqlite` therefore opens the
+ *   repository-anchored replica independently of the launch working
+ *   directory.
+ * - Any other URL scheme (`libsql:`, `wss:`, `ws:`, `https:`, `http:`) is
+ *   returned VERBATIM — the documented cloud URL `libsql://my-db.turso.io`
+ *   stays available.
+ * - A plain filesystem path is resolved against the REPOSITORY ROOT
+ *   (`repoRoot`), never against the launch working directory: an absolute
+ *   input is returned unchanged, and a relative input is anchored to the
+ *   repository. Repository-relativity is a property of this RESOLVER, not of
+ *   the caller's current directory.
+ *
+ * The resolution is IDEMPOTENT: resolving an already-resolved value returns
+ * it unchanged, so a caller may pass either the raw value or the resolved
+ * one.
+ *
+ * @param {string | undefined} databasePath - Explicit database path or URL
+ *   override supplied by the caller. An empty string counts as absent.
+ * @returns {string} Database URL, the `':memory:'` marker, or an absolute
+ *   resolved database path.
+ * @example
+ * ```js
+ * resolveDatabasePath('rag-index/data/turso-replica.sqlite');
+ * // → '<repoRoot>/rag-index/data/turso-replica.sqlite' (independent of CWD)
+ * resolveDatabasePath('file:./rag-index/data/turso-replica.sqlite');
+ * // → 'file:///<repoRoot>/rag-index/data/turso-replica.sqlite' (independent of CWD)
+ * ```
  */
 export function resolveDatabasePath(databasePath) {
+  const hasExplicitPath =
+    typeof databasePath === 'string' && databasePath !== '';
+
+  if (hasExplicitPath) return resolveDatabaseTarget(databasePath);
+
   const tursoUrl = process.env.TURSO_DATABASE_URL;
-  if (tursoUrl) return tursoUrl;
-  return path.resolve(databasePath ?? defaultDatabasePath);
+  if (tursoUrl) return resolveDatabaseTarget(tursoUrl);
+
+  return path.resolve(defaultDatabasePath);
 }
+
 /**
  * Get an async `@libsql/client` `Client` for the corpus database.
  *
@@ -64,71 +180,140 @@ export function resolveDatabasePath(databasePath) {
  * creates (or reuses a cached) `Client` instance configured from
  * environment variables and/or an explicit database path override.
  *
- * **Connection caching:** A single `Client` is cached per database URL so
- * repeated calls do not open new connections.
+ * **Resolution:** the database TARGET is resolved by
+ * {@link resolveDatabasePath}, so an explicit `databasePath` wins over the
+ * ambient `TURSO_DATABASE_URL`, a relative path is anchored to the repository
+ * root instead of the launch working directory, and a RELATIVE `file:` URL
+ * (for example `file:./rag-index/data/turso-replica.sqlite`) is anchored to
+ * the repository-anchored replica as well. An EMPTY string counts as absent:
+ * `''` is treated exactly like `undefined`.
  *
- * **Embedded replica support:** When `TURSO_SYNC_URL` is set, the client is
- * configured as an embedded replica — a local `file:` database that syncs
- * from a remote Turso instance. The `TURSO_SYNC_INTERVAL` env var controls
- * the sync interval in **seconds** (Phase 1 verified the unit is seconds,
- * not milliseconds). Read-your-writes is enabled by default.
+ * **Ambient configuration that survives an explicit path:** the precedence
+ * above is scoped to the DATABASE TARGET. The ambient `TURSO_AUTH_TOKEN` is
+ * still attached to an explicit-path client, because it is the credential
+ * for the resolved database rather than a target selector. The ambient
+ * `TURSO_SYNC_URL` / `TURSO_SYNC_INTERVAL` are NOT attached to an
+ * explicit-path client.
+ *
+ * **Connection caching:** a client is cached per RESOLVED TARGET plus
+ * EFFECTIVE SYNC CONFIGURATION, so two calls that resolve to the same
+ * database but request different replica settings get separate clients and
+ * neither silently inherits the other's configuration.
+ *
+ * **Embedded replica support:** the client is configured as an embedded
+ * replica — a local `file:` database that syncs from a remote Turso instance
+ * — ONLY when a sync URL is available. The EFFECTIVE sync configuration
+ * depends on the CALL FORM:
+ *
+ * - With an EXPLICIT `databasePath` the configuration comes from `options`
+ *   ONLY (`options.syncUrl`, `options.syncInterval`); the ambient
+ *   `TURSO_SYNC_URL` / `TURSO_SYNC_INTERVAL` are never consulted. An
+ *   explicit path never inherits the ambient sync URL: the native
+ *   embedded-replica branch requires a `file:` primary and dies with a
+ *   Windows `OS error 123` when a local file is combined with a remote sync
+ *   target.
+ * - WITHOUT an explicit `databasePath` the configuration comes from the
+ *   ambient `TURSO_SYNC_URL` / `TURSO_SYNC_INTERVAL`, and `options` wins
+ *   whenever it names a value.
+ *
+ * The `TURSO_SYNC_INTERVAL` env var controls the sync interval in
+ * **seconds** (Phase 1 verified the unit is seconds, not milliseconds).
+ * Read-your-writes is enabled by default.
  *
  * **Environment variables:**
- * - `TURSO_DATABASE_URL` — primary URL (checked via {@link resolveDatabasePath})
- * - `TURSO_AUTH_TOKEN` — JWT auth token for cloud access (optional)
- * - `TURSO_SYNC_URL` — sync URL for embedded replica (optional)
+ * - `TURSO_DATABASE_URL` — primary URL, used by {@link resolveDatabasePath}
+ *   only when NO explicit path is given
+ * - `TURSO_AUTH_TOKEN` — JWT auth token for cloud access (optional); it is
+ *   attached to every client, including an explicit-path one
+ * - `TURSO_SYNC_URL` — sync URL for embedded replica (optional, and only
+ *   honored when no explicit path was given)
  * - `TURSO_SYNC_INTERVAL` — sync interval in seconds (optional, default 60)
  *
  * @param {string | undefined} [databasePath] - Explicit database URL or path
- *   override. When omitted, {@link resolveDatabasePath} determines the URL.
+ *   override. When omitted (or empty), {@link resolveDatabasePath}
+ *   determines the URL from the ambient `TURSO_DATABASE_URL` or the
+ *   compiled-in default.
+ * @param {object} [options] - Optional client configuration overrides.
+ * @param {string} [options.syncUrl] - Explicit embedded-replica sync URL.
+ *   With an explicit `databasePath` this is the ONLY source of a sync URL;
+ *   without one the ambient `TURSO_SYNC_URL` is used when this is absent.
+ * @param {number | string} [options.syncInterval] - Explicit embedded-replica
+ *   sync interval in seconds.
  * @returns {Promise<import('@libsql/client').Client>} Cached or newly created
  *   async libSQL client.
  */
-export async function getTursoClient(databasePath) {
-  const url = databasePath ?? resolveDatabasePath();
+export async function getTursoClient(databasePath, options = {}) {
+  // Step 1: resolve the target and the effective sync configuration of THIS
+  // call form, then encode both into a single cache key.
+  const target = resolveDatabasePath(databasePath);
+  const syncConfig = resolveEffectiveSyncConfig(databasePath, options);
+  const cacheKey = buildCacheKey(target, syncConfig);
 
-  const cachedClient = tursoClientCache.get(url);
+  const cachedClient = tursoClientCache.get(cacheKey);
   if (cachedClient) return cachedClient;
+
+  // Step 2: derive the client configuration FROM THE KEY, so the cached entry
+  // and the created client can never describe different resolved states.
+  const resolved = parseCacheKey(cacheKey);
 
   // Convert plain filesystem paths to file: URLs for @libsql/client.
   // Only known URL schemes (libsql:, file:, http:, https:, ws:, wss:, :memory:) are passed as-is.
   // Windows drive letters (C:) look like schemes but are not valid URL schemes.
   const isUrl =
-    /^(libsql|wss|ws|https|http|file):/i.test(url) || url === ':memory:';
-  const resolvedUrl = isUrl ? url : pathToFileURL(url).href;
+    DATABASE_URL_SCHEME_PATTERN.test(resolved.target) ||
+    resolved.target === MEMORY_DATABASE_MARKER;
+  const resolvedUrl = isUrl
+    ? resolved.target
+    : pathToFileURL(resolved.target).href;
 
   const clientConfig = { url: resolvedUrl, timeout: 5000 };
-  clientConfig.authToken = process.env.TURSO_AUTH_TOKEN;
-  clientConfig.syncUrl = process.env.TURSO_SYNC_URL;
 
-  const syncIntervalEnv = process.env.TURSO_SYNC_INTERVAL;
-  clientConfig.syncInterval =
-    syncIntervalEnv != null && syncIntervalEnv !== ''
-      ? Number(syncIntervalEnv)
-      : DEFAULT_SYNC_INTERVAL_SECONDS;
+  const authToken = process.env.TURSO_AUTH_TOKEN;
+  if (authToken) clientConfig.authToken = authToken;
+
+  // Step 3: attach the replica settings together, so a plain local client
+  // never carries a stray sync target.
+  if (resolved.syncUrl) {
+    clientConfig.syncUrl = resolved.syncUrl;
+    clientConfig.syncInterval = resolved.syncIntervalSeconds;
+  }
 
   const client = createClient(clientConfig);
-  tursoClientCache.set(url, client);
+  tursoClientCache.set(cacheKey, client);
   return client;
 }
 
 /**
- * Close and evict a cached `@libsql/client` `Client` from the internal cache.
+ * Close and evict the cached `@libsql/client` `Client`(s) of a database
+ * target.
  *
  * Useful for tests and short-lived CLI scripts that need to release file
  * handles before deleting temp directories. In the long-lived MCP server
  * process, clients are cached for the process lifetime and never closed.
  *
+ * The cache is keyed by the RESOLVED database target (see
+ * {@link resolveDatabasePath}) plus the effective sync configuration, so this
+ * evicts EVERY cached client of that target — whatever configuration it was
+ * opened with — and the caller may pass the same raw path it used to open
+ * the client.
+ *
  * @param {string | undefined} [databasePath] - Database path or URL that was
- *   passed to {@link getTursoClient}. Must match the key used for caching.
+ *   passed to {@link getTursoClient}. Every cached client of the resolved
+ *   target is closed.
  * @returns {Promise<void>}
  */
 export async function closeTursoClient(databasePath) {
-  const url = databasePath ?? resolveDatabasePath();
-  const cached = tursoClientCache.get(url);
-  if (cached) {
-    await cached.close();
-    tursoClientCache.delete(url);
+  const target = resolveDatabasePath(databasePath);
+  const matchingEntries = [...tursoClientCache.entries()].filter(
+    ([cacheKey]) => parseCacheKey(cacheKey).target === target,
+  );
+
+  for (const [, client] of matchingEntries) {
+    await client.close();
+  }
+
+  for (const [cacheKey] of matchingEntries) {
+    tursoClientCache.delete(cacheKey);
   }
 }
 
@@ -137,7 +322,8 @@ export async function closeTursoClient(databasePath) {
  *
  * Used by diagnostics and benchmarks to verify that connection pooling is
  * working (a healthy long-lived process should have one client per database
- * URL rather than a new client per query).
+ * TARGET and effective sync configuration rather than a new client per
+ * query).
  *
  * @returns {number} Size of the internal client cache.
  */
@@ -153,16 +339,24 @@ export function getCachedClientCount() {
  * The caller is responsible for closing any previously cached client and for
  * clearing the entry when the test finishes.
  *
+ * **Cache key:** the entry is keyed by the RESOLVED database target (see
+ * {@link resolveDatabasePath}) with NO sync configuration — the explicit form
+ * {@link getTursoClient} uses when it is called with the same raw path and no
+ * options — so an injected client is found by a later {@link getTursoClient}
+ * call that passes the same raw path, and the resolution is idempotent, so
+ * the already-resolved value works too.
+ *
  * @param {string} url - Database URL or path key to cache the client under.
  * @param {import('@libsql/client').Client | undefined} client - Client to cache, or `undefined` to evict.
  * @returns {void}
  */
 export function setTursoClient(url, client) {
   requireString(url, 'url');
+  const cacheKey = buildCacheKey(resolveDatabasePath(url), NO_SYNC_CONFIG);
   if (client === undefined) {
-    tursoClientCache.delete(url);
+    tursoClientCache.delete(cacheKey);
   } else {
-    tursoClientCache.set(url, client);
+    tursoClientCache.set(cacheKey, client);
   }
 }
 
@@ -334,4 +528,203 @@ export function readChunkRow(row) {
     test_coverage: row.test_coverage ?? null,
     text: row.body_text,
   };
+}
+
+/**
+ * Resolve the EFFECTIVE embedded-replica configuration of a call.
+ *
+ * The configuration depends on the CALL FORM, never on the resolved target:
+ *
+ * - With an EXPLICIT `databasePath` the configuration comes from `options`
+ *   ONLY. The ambient `TURSO_SYNC_URL` / `TURSO_SYNC_INTERVAL` are never
+ *   consulted, so an explicit-path caller never inherits the environment's
+ *   replica settings.
+ * - WITHOUT an explicit `databasePath` the configuration comes from the
+ *   ambient `TURSO_SYNC_URL` / `TURSO_SYNC_INTERVAL`, and `options` wins
+ *   whenever it names a value.
+ *
+ * An EMPTY string counts as absent in every position: an empty
+ * `databasePath` is no explicit path, and an empty sync URL means "no
+ * embedded replica".
+ *
+ * @param {string | undefined} databasePath - Raw database path/URL argument.
+ * @param {{ syncUrl?: string, syncInterval?: number | string }} options -
+ *   Per-call client configuration overrides.
+ * @returns {{ syncUrl: string, syncIntervalSeconds: number }} The effective
+ *   sync configuration of the call.
+ */
+function resolveEffectiveSyncConfig(databasePath, options) {
+  const hasExplicitPath =
+    typeof databasePath === 'string' && databasePath !== '';
+
+  if (hasExplicitPath) {
+    return {
+      syncUrl: options.syncUrl ?? '',
+      syncIntervalSeconds: resolveSyncIntervalSeconds(options.syncInterval),
+    };
+  }
+
+  return {
+    syncUrl: options.syncUrl ?? process.env.TURSO_SYNC_URL ?? '',
+    syncIntervalSeconds: resolveSyncIntervalSeconds(
+      options.syncInterval ?? process.env.TURSO_SYNC_INTERVAL,
+    ),
+  };
+}
+
+/**
+ * Build the cache key that identifies ONE client configuration.
+ *
+ * The key encodes the RESOLVED database target AND the effective sync
+ * configuration, so two calls that resolve to the same target but request
+ * different replica settings get different cache entries — and neither can
+ * silently inherit the other's configuration.
+ *
+ * @param {string} target - Resolved database target.
+ * @param {{ syncUrl: string, syncIntervalSeconds: number }} syncConfig -
+ *   Effective sync configuration of the call.
+ * @returns {string} The cache key.
+ */
+function buildCacheKey(target, syncConfig) {
+  return [
+    target,
+    syncConfig.syncUrl,
+    String(syncConfig.syncIntervalSeconds),
+  ].join(CACHE_KEY_SEPARATOR);
+}
+
+/**
+ * Parse a cache key back into the target and sync configuration it encodes.
+ *
+ * Parsing the key — instead of re-reading the environment — guarantees that
+ * the client configuration and the cache entry always describe the same
+ * resolved state.
+ *
+ * @param {string} cacheKey - Key built by {@link buildCacheKey}.
+ * @returns {{ target: string, syncUrl: string, syncIntervalSeconds: number }}
+ *   The decoded target and sync configuration.
+ */
+function parseCacheKey(cacheKey) {
+  const firstSeparator = cacheKey.indexOf(CACHE_KEY_SEPARATOR);
+  const lastSeparator = cacheKey.lastIndexOf(CACHE_KEY_SEPARATOR);
+
+  return {
+    target: cacheKey.slice(0, firstSeparator),
+    syncUrl: cacheKey.slice(firstSeparator + 1, lastSeparator),
+    syncIntervalSeconds: Number(cacheKey.slice(lastSeparator + 1)),
+  };
+}
+
+/**
+ * Resolve a raw database target into the value the client layer and the
+ * cache both key on.
+ *
+ * **Rules, applied in order:**
+ *
+ * 1. The in-memory marker `':memory:'` is returned VERBATIM.
+ * 2. A value that carries no known URL scheme is a plain filesystem path and
+ *    is resolved against the REPOSITORY ROOT, never against the launch
+ *    working directory.
+ * 3. A `file:` URL is resolved by {@link resolveFileUrlTarget}.
+ * 4. Any other URL scheme (`libsql:`, `wss:`, `ws:`, `https:`, `http:`) is
+ *    returned VERBATIM — the documented cloud URL
+ *    `libsql://my-db.turso.io` must survive untouched.
+ *
+ * The derivation is idempotent: resolving an already-resolved value returns
+ * it unchanged.
+ *
+ * @param {string} value - Raw database target (filesystem path or URL).
+ * @returns {string} Resolved database target.
+ */
+function resolveDatabaseTarget(value) {
+  if (value === MEMORY_DATABASE_MARKER) return value;
+  if (!DATABASE_URL_SCHEME_PATTERN.test(value)) {
+    return path.resolve(repoRoot, value);
+  }
+  if (!isFileUrl(value)) return value;
+  return resolveFileUrlTarget(value);
+}
+
+/**
+ * Resolve a `file:` URL to an absolute, repository-anchored URL.
+ *
+ * A `file:` URL whose local path is already absolute is returned VERBATIM;
+ * a relative local path is anchored to the repository root and returned as
+ * an absolute `file:` URL.
+ *
+ * @param {string} value - A `file:` URL.
+ * @returns {string} The URL unchanged when it is already absolute, otherwise
+ *   an absolute `file:` URL anchored to the repository root.
+ */
+function resolveFileUrlTarget(value) {
+  if (hasFileUrlAuthority(value)) return value;
+
+  const localPath = value.slice(FILE_URL_SCHEME_PREFIX.length);
+  if (localPath === '' || localPath === MEMORY_DATABASE_MARKER) return value;
+  if (isAbsoluteLocalPath(localPath)) return value;
+
+  return pathToFileURL(path.resolve(repoRoot, localPath)).href;
+}
+
+/**
+ * Report whether a value carries the `file:` URL scheme.
+ *
+ * @param {string} value - Raw database target.
+ * @returns {boolean} `true` when the value starts with `file:`.
+ */
+function isFileUrl(value) {
+  return (
+    value.slice(0, FILE_URL_SCHEME_PREFIX.length).toLowerCase() ===
+    FILE_URL_SCHEME_PREFIX
+  );
+}
+
+/**
+ * Report whether a `file:` URL already carries an authority/`///` prefix.
+ *
+ * @param {string} value - A `file:` URL.
+ * @returns {boolean} `true` for the `file://…` form.
+ */
+function hasFileUrlAuthority(value) {
+  return (
+    value.slice(0, FILE_URL_AUTHORITY_PREFIX.length).toLowerCase() ===
+    FILE_URL_AUTHORITY_PREFIX
+  );
+}
+
+/**
+ * Report whether a local filesystem path is already absolute.
+ *
+ * @param {string} localPath - Local path taken from a `file:` URL.
+ * @returns {boolean} `true` for a Windows drive path or a `/`-rooted path.
+ */
+function isAbsoluteLocalPath(localPath) {
+  return (
+    WINDOWS_ABSOLUTE_PATH_PATTERN.test(localPath) ||
+    localPath.startsWith('/')
+  );
+}
+
+/**
+ * Convert a raw embedded-replica sync-interval value into a number of
+ * seconds.
+ *
+ * The `TURSO_SYNC_INTERVAL` environment variable and an explicit
+ * `options.syncInterval` may both arrive as strings; the native client
+ * expects a number. An absent, empty, or non-numeric value falls back to
+ * {@link DEFAULT_SYNC_INTERVAL_SECONDS} instead of propagating `NaN` into the
+ * native layer.
+ *
+ * @param {string | number | undefined} value - Raw interval value in seconds.
+ * @returns {number} Sync interval in seconds.
+ */
+function resolveSyncIntervalSeconds(value) {
+  if (value === undefined || value === null || value === '') {
+    return DEFAULT_SYNC_INTERVAL_SECONDS;
+  }
+
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue)
+    ? numericValue
+    : DEFAULT_SYNC_INTERVAL_SECONDS;
 }

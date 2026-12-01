@@ -6,9 +6,17 @@
 import { jest } from '@jest/globals';
 import { EventEmitter } from 'node:events';
 
+import { buildSanitizedEnv } from '../mcp-env.mjs';
+
 jest.unstable_mockModule('node:child_process', () => ({
   spawn: jest.fn(),
 }));
+
+/**
+ * Environment key used to prove that a NON-`TURSO_*` variable the child may
+ * need survives the sanitization.
+ */
+const SPAWN_ENV_PROBE_KEY = 'NEATAPTIC_SPAWN_ENV_PROBE';
 
 let spawnMock;
 let runShellFreeCommand;
@@ -306,6 +314,86 @@ describe('runShellFreeCommand', () => {
     } finally {
       if (savedComSpec !== undefined) {
         process.env.ComSpec = savedComSpec;
+      }
+    }
+  });
+
+  it('hands the shell-free command child the shared sanitized environment', async () => {
+    // Arrange — a non-TURSO variable the child may need, plus the ambient
+    // TURSO_* family that must never reach the child.
+    const originalProbe = process.env[SPAWN_ENV_PROBE_KEY];
+    const originalDatabaseUrl = process.env.TURSO_DATABASE_URL;
+    process.env[SPAWN_ENV_PROBE_KEY] = 'kept';
+    process.env.TURSO_DATABASE_URL = 'libsql://ambient.turso.io';
+
+    try {
+      const child = createMockChild();
+      const promise = runShellFreeCommand('node -e "probe"');
+      await flush();
+
+      // Act
+      const [, , options] = spawnMock.mock.calls[0];
+
+      // Assert — the child receives exactly the SHARED builder's output, the
+      // unrelated variable survives, and the shell-false shape is unchanged.
+      expect(options.env).toEqual(buildSanitizedEnv(process.env));
+      expect(options.env[SPAWN_ENV_PROBE_KEY]).toBe('kept');
+      expect(options.shell).toBe(false);
+
+      child.emit('close', 0);
+      await promise;
+    } finally {
+      if (originalProbe === undefined) {
+        delete process.env[SPAWN_ENV_PROBE_KEY];
+      } else {
+        process.env[SPAWN_ENV_PROBE_KEY] = originalProbe;
+      }
+      if (originalDatabaseUrl === undefined) {
+        delete process.env.TURSO_DATABASE_URL;
+      } else {
+        process.env.TURSO_DATABASE_URL = originalDatabaseUrl;
+      }
+    }
+  });
+
+  it('never hands TURSO_DATABASE_URL to the shell-free command child', async () => {
+    // Arrange — the ambient family is present in MIXED CASE.
+    const savedEnv = {
+      TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL,
+      TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN,
+      turso_sync_url: process.env.turso_sync_url,
+      Turso_Sync_Interval: process.env.Turso_Sync_Interval,
+    };
+    process.env.TURSO_DATABASE_URL = 'libsql://ambient.turso.io';
+    process.env.TURSO_AUTH_TOKEN = 'ambient-token';
+    process.env.turso_sync_url = 'libsql://ambient-sync.turso.io';
+    process.env.Turso_Sync_Interval = '30';
+
+    try {
+      const child = createMockChild();
+      const promise = runShellFreeCommand('node -e "probe"');
+      await flush();
+
+      // Act
+      const [, , options] = spawnMock.mock.calls[0];
+      const survivingTursoKeys = Object.keys(options.env ?? {}).filter((key) =>
+        key.toUpperCase().startsWith('TURSO_'),
+      );
+
+      // Assert — the child HAS an environment, and NO TURSO_* entry survives.
+      expect(options.env).toBeDefined();
+      expect(options.env.TURSO_DATABASE_URL).toBeUndefined();
+      expect(survivingTursoKeys).toEqual([]);
+
+      child.emit('close', 0);
+      await promise;
+    } finally {
+      for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
       }
     }
   });

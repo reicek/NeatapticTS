@@ -14,11 +14,24 @@
  * Eligibility (`.md`/`.ts`/`.mjs`/`.js` under corpus roots) is enforced inside
  * `targeted-reindex.mjs`, so the hook simply forwards the file path. The
  * hook only acts on write-style tool names (edit, create, apply_patch, etc.).
+ *
+ * THE SPAWNED CHILD RECEIVES THE SHARED SANITIZED ENVIRONMENT
+ *
+ * The detached child is handed the environment produced by the shared builder
+ * in `scripts/agent-customization/mcp-env.mjs` instead of inheriting the
+ * ambient one. A `TURSO_*` variable names a Turso/libSQL database TARGET: a
+ * child that inherits one can open the LOCAL semantic index against a REMOTE
+ * sync target, and the native libSQL driver then dies with a Windows path
+ * error (OS error 123) before the child prints anything. The shared builder
+ * removes the whole `TURSO_*` family whatever its case and keeps every other
+ * variable the child may need. It is imported, never re-implemented here.
  */
 import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { buildSanitizedEnv } from '../mcp-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -109,6 +122,12 @@ export function extractFilePath(hookInput) {
  * `reindexFiles([filePath])`. The process is fully detached (unref'd) so the
  * hook returns immediately without waiting for completion.
  *
+ * The child is handed the SHARED sanitized environment built by
+ * {@link buildSanitizedEnv}: every `TURSO_*` entry is removed whatever its
+ * case, and every other variable the child may need is kept. Without it the
+ * ambient family would be inherited by implication, because a spawn with no
+ * `env` key inherits the parent environment wholesale.
+ *
  * @param {string} filePath - Repo-relative or absolute file path.
  */
 export function triggerBackgroundReindex(filePath) {
@@ -127,6 +146,7 @@ if (errors.length > 0) {
         cwd: repoRoot,
         stdio: 'ignore',
         detached: true,
+        env: buildSanitizedEnv(),
       },
     );
     child.unref();

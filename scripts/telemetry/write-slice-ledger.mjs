@@ -165,6 +165,18 @@ const REASON_NEGATIVE_MONOTONIC_DELTA = 'negative_monotonic_delta';
 const REASON_SLICE_INTERRUPTED = 'slice_interrupted';
 
 /**
+ * The reason token of an unavailable token counter whose dispatch record
+ * carries NO delivered context-token count.
+ *
+ * The dispatch record has NO reason field of its own, so the writer names
+ * the only cause it can observe: the delivered token count is unavailable.
+ * The count is reported as NULL, NEVER as zero.
+ *
+ * @type {string}
+ */
+const REASON_DELIVERED_TOKEN_COUNT_UNAVAILABLE = 'delivered_token_count_unavailable';
+
+/**
  * The seam the tool-execution observer resolves the observation log through.
  * The writer resolves it through the SAME seam, so the writer and the
  * observer read the SAME file without either of them hard-coding the
@@ -795,7 +807,14 @@ export function main(argv) {
       } else {
         measurementState = 'MEASURED';
         durationMs = Number(delta / 1_000_000n);
-        tokenReason = null;
+        // The window is MEASURED, but the delivered context-token count is a
+        // SEPARATE counter: it is available ONLY when the dispatch record
+        // carries a number. An unavailable counter MUST name a NON-EMPTY
+        // reason, so the reason is set to null ONLY for a delivered count.
+        tokenReason =
+          typeof record.context_tokens_delivered === 'number'
+            ? null
+            : REASON_DELIVERED_TOKEN_COUNT_UNAVAILABLE;
       }
     }
   }

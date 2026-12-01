@@ -31,11 +31,26 @@
  * the hook input (or env `CORTEX_WAIT_FOR_REINDEX=1`) to make the hook wait
  * for the background reindex to complete before returning. This should be
  * used sparingly as it blocks dispatch.
+ *
+ * THE SPAWNED CHILDREN RECEIVE THE SHARED SANITIZED ENVIRONMENT
+ *
+ * Every child this hook spawns — the background `build-index`/`embed-index`
+ * pair and the synchronous `build-index`/`embed-index` pair — is handed the
+ * environment produced by the shared builder in
+ * `scripts/agent-customization/mcp-env.mjs` instead of inheriting the ambient
+ * one. A `TURSO_*` variable names a Turso/libSQL database TARGET: a child
+ * that inherits one can open the LOCAL semantic index against a REMOTE sync
+ * target, and the native libSQL driver then dies with a Windows path error
+ * (OS error 123) before the child prints anything. The shared builder removes
+ * the whole `TURSO_*` family whatever its case and keeps every other variable
+ * the child may need. It is imported, never re-implemented here.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { buildSanitizedEnv } from '../mcp-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -150,6 +165,14 @@ export function readManifestTimestamp() {
 
 /**
  * Spawn a detached background process to run a full reindex.
+ *
+ * BOTH background children — the detached `build-index` process and the
+ * `embed-index` process chained onto its successful exit — are handed the
+ * SHARED sanitized environment built by {@link buildSanitizedEnv}: every
+ * `TURSO_*` entry is removed whatever its case, and every other variable the
+ * child may need is kept. Without an explicit `env` a spawn inherits the
+ * parent environment wholesale, so the ambient family would reach the child
+ * by implication.
  */
 export function runReindexBackground() {
   try {
@@ -160,6 +183,7 @@ export function runReindexBackground() {
         cwd: repoRoot,
         stdio: 'ignore',
         detached: true,
+        env: buildSanitizedEnv(),
       },
     );
     child.unref();
@@ -177,6 +201,7 @@ export function runReindexBackground() {
               cwd: repoRoot,
               stdio: 'ignore',
               detached: true,
+              env: buildSanitizedEnv(),
             },
           );
           embedChild.unref();
@@ -204,13 +229,26 @@ export function runReindexBackground() {
 /**
  * Run a full reindex synchronously (blocking). Only used when
  * `wait_for_reindex: true` is set by the orchestrator.
+ *
+ * BOTH synchronous children — the `build-index` process and the
+ * `embed-index` process chained onto its successful exit — are handed the
+ * SHARED sanitized environment built by {@link buildSanitizedEnv}: every
+ * `TURSO_*` entry is removed whatever its case, and every other variable the
+ * child may need is kept. Without an explicit `env` a spawn inherits the
+ * parent environment wholesale, so the ambient family would reach the child
+ * by implication.
  */
 export function runReindexSync() {
   try {
     const buildResult = spawnSync(
       process.execPath,
       [buildIndexPath, '--json', '--force'],
-      { cwd: repoRoot, encoding: 'utf8', timeout: 300_000 },
+      {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        timeout: 300_000,
+        env: buildSanitizedEnv(),
+      },
     );
     safeLog(
       `[pre-dispatch-freshness] sync build-index: status ${buildResult.status ?? '?'}`,
@@ -219,7 +257,12 @@ export function runReindexSync() {
       const embedResult = spawnSync(
         process.execPath,
         [embedIndexPath, '--json'],
-        { cwd: repoRoot, encoding: 'utf8', timeout: 300_000 },
+        {
+          cwd: repoRoot,
+          encoding: 'utf8',
+          timeout: 300_000,
+          env: buildSanitizedEnv(),
+        },
       );
       safeLog(
         `[pre-dispatch-freshness] sync embed-index: status ${embedResult.status ?? '?'}`,

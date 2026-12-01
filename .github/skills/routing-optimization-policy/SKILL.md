@@ -88,7 +88,7 @@ every dispatch in the repository:
 | 2   | **Parallel scouts**    | Independent scouts (read-only, mutually independent questions) MUST be dispatched **in parallel**.                            | §9.2 "Parallel Scouts"            |
 | 3   | **Central merge**      | Findings merge at **one** central point — the orchestrator. No agent-to-agent chaining; scouts report, not decide.            | §9.2 "Central Merge"              |
 | 4   | **Parallel executors** | Write-capable agents may run in parallel **only** over **non-overlapping file sets**; overlap is serialized.                  | §9.2 "Parallel Executors"         |
-| 5   | **Time-budget exit**   | An agent exceeding its time budget **stops** and returns a **gap report** for a fresh takeover.                               | §9.1 "Gap Report Contract"        |
+| 5   | **Time-budget exit**   | Slices target **~20 minutes**; an instance still running past **30 minutes** **stops** and returns a **gap report** for a fresh takeover. | §9.1 "Gap Report Contract", §9.1 "Orchestrator Overrun Handling" |
 
 ### Doctrine-to-Tier Mapping
 
@@ -99,6 +99,7 @@ every dispatch in the repository:
 | 3 — Central merge      | Every orchestrator and Tier-2 coordinator | Findings merged in more than one place; sideways chaining             |
 | 4 — Parallel executors | Tier 2/3/4 write-capable agents           | Two agents writing the same file concurrently                         |
 | 5 — Time-budget exit   | Every dispatched agent                    | Agent overruns silently; unfinished work is unowned                   |
+| 5 — Time-budget exit   | Every planner sizing slices               | A slice is planned as one long unit instead of several thin slices     |
 
 ### Violation Handling
 
@@ -292,18 +293,58 @@ Validate: confirm no two live dispatches share a file path.
 
 ### Example 6: Agent Overran Its Time Budget
 
-**Scenario:** A `04-implementing` instance has run past cap+50% with a static
-`tool_calls_completed` and has not returned.
+**Scenario:** A `04-implementing` instance has run past 30 minutes from
+dispatch and has not returned.
 
 **Correct Action:**
 
 ```text
 Use routing-optimization-policy to enforce Doctrine Rule 5.
-Violation: agent exceeded its time budget without a gap report.
-Expected: stop the agent, capture its gap report (completed / remaining /
+Violation: agent exceeded its 30-minute hard stop without a gap report.
+Expected: order the stop, capture the gap report (completed / remaining /
 blockers / next_action), and dispatch a FRESH instance against the same slice
-seeded with that report.
+seeded with that report. No grace extension for an instance that still looks
+busy.
 Validate: confirm the plan records the gap report and the takeover dispatch.
+```
+
+### Example 7: Long-Running Command Bundled With Slice Work
+
+**Scenario:** A `04-implementing` instance is asked to implement a change and
+also to run the full regression suite / whole-repo build / RAG indexing
+before reporting back.
+
+**Correct Action:**
+
+```text
+Use routing-optimization-policy to enforce execute skill §9.3.
+Violation: a long-running command is bundled with other slice work.
+Expected: dispatch a DEDICATED fresh runner agent whose only objective is
+that one command; it returns the command, exit code, failing test names, and
+artifact path, and nothing else. The implementing slice keeps only its own
+work and consumes the runner's results.
+Validate: confirm the runner dispatch carries exactly one objective and that
+the slice scope excludes the long-running command.
+```
+
+### Example 8: Orchestrator Polling a Background Agent
+
+**Scenario:** An orchestrator issues repeated `read_agent` calls against the
+same `agent_id` on a cadence (for example every few minutes) to check whether
+the agent is still alive.
+
+**Correct Action:**
+
+```text
+Use routing-optimization-policy to enforce execute skill §9.2 / §12.
+Violation: repeated read_agent polling of the same agent.
+Expected: wait for the automatic completion notice; at most ONE observation
+call per agent, and only to retrieve a finished result, capture a hard-stop
+handoff, or take a single blocking read_agent with wait:true. If the instance
+passes 30 minutes from dispatch, order the stop, capture the gap report, and
+dispatch a fresh instance.
+Validate: confirm no more than one observation call is issued per agent_id
+and that no polling loop is present in the orchestrator trace.
 ```
 
 ## Coordination

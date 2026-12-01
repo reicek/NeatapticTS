@@ -1,5 +1,5 @@
 <!-- generated-by: scripts/agent-customization/generate-agent-skill-routing-table.mjs -->
-<!-- source-hash: b61846ca5ad76c662446bb9a014083ec3e38d1e067fbc73f23258cd8dd0706f8 -->
+<!-- source-hash: 1194f771cf24e303b931bb9e5d84dce1697ba5a057ec18569a522b58225d521c -->
 <!-- source-file-count: 107 -->
 # Canonical Agent and Skill Routing Table
 

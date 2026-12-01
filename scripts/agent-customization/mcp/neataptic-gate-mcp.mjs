@@ -46,6 +46,14 @@ import {
   isTimeoutError,
   resolveGateTimeoutMs,
 } from '../gate-timeout-budgets.mjs';
+import { buildSanitizedEnv } from '../mcp-env.mjs';
+
+// The gate relay re-exports the SHARED sanitized-environment builder so this
+// module's public surface stays stable while the ONE implementation lives in
+// `../mcp-env.mjs`. The re-export hands back the SAME function object — never
+// a behavioural copy — so every spawn surface filters the ambient environment
+// identically.
+export { buildSanitizedEnv };
 
 const SERVER_NAME = 'neataptic_gate_mcp';
 const SERVER_VERSION = '0.1.0';
@@ -258,6 +266,10 @@ export function createGateTools() {
             timeout: timeoutMs,
             maxBuffer: GATE_MAX_BUFFER_BYTES,
             cwd: MCP_REPO_ROOT,
+            // The child must NOT inherit the ambient `TURSO_*` family: it
+            // would let a gate open the local index against a remote target
+            // and crash before producing a verdict.
+            env: buildSanitizedEnv(),
           },
         );
 

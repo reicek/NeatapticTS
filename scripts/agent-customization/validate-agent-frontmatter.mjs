@@ -104,11 +104,17 @@ const strictTier2StructuredFields = [
   'SUGGESTED_NEXT_AGENT',
   'SUMMARY',
 ];
-const strictAllowedModels = new Set([
-  'minimax-m3.1-flash:cloud',
-  'minimax-m3.1-flash:cloud',
-  'minimax-m3.1-flash:cloud',
-]);
+/**
+ * The single approved model for every agent in this repository.
+ *
+ * The approved pool is DELIBERATELY single-model: every agent under
+ * `.github/agents/` declares exactly this model, so there is NO tier-to-model
+ * mapping to restore — nothing was lost when the degenerate three-copy
+ * allow-list was collapsed into this one named constant. Widening the pool
+ * requires explicit user approval.
+ */
+const APPROVED_AGENT_MODEL = 'minimax-m3.1-flash:cloud';
+const strictAllowedModels = new Set([APPROVED_AGENT_MODEL]);
 const allowedTargetValues = new Set(['vscode', 'github-copilot']);
 
 if (options.help) {
