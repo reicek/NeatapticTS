@@ -285,17 +285,46 @@ function entryToPath(entry) {
 }
 
 /**
- * Lazy-load the Cortex `search_context` implementation.
+ * Lazy-load the Cortex `search_context` implementation together with the
+ * repository-local corpus database path.
  *
  * Kept as a dynamic import so the workflow MCP server remains dependency-light
  * at startup. The heavy embedding/ONNX modules are only loaded when a
- * `get_slice_context` call actually needs live corpus search.
+ * `get_slice_context` call actually needs live corpus search, and the producer
+ * itself never carries a top-level `@libsql/client` import.
+ *
+ * The corpus target is resolved from the repository's OWN index through
+ * `resolveDatabasePath(defaultDatabasePath)`. An EXPLICIT path beats the
+ * ambient `TURSO_DATABASE_URL`, so the corpus route is the same on every
+ * machine and under every environment.
+ *
+ * The corpus PATH is resolved from `cortex-db.mjs` and `init-schema.mjs` only.
+ * The `search_context` implementation is imported when it is first CALLED
+ * rather than when the path is resolved, so a caller that injects its own
+ * search function never loads the Cortex search stack at all - the path stays
+ * explicit on every corpus search without widening the producer's import
+ * surface.
+ *
+ * @returns {Promise<{ searchContext: (options: Record<string, unknown>) => Promise<Record<string, unknown>>, databasePath: string }>}
+ *   The lazy-loaded search function and the resolved corpus database path.
  */
 /* istanbul ignore next */
 async function loadSearchContext() {
-  const { searchContext } =
-    await import('../../mcp-semantic/tools/search-context.mjs');
-  return searchContext;
+  const { resolveDatabasePath } = await import(
+    '../../mcp-semantic/tools/cortex-db.mjs'
+  );
+  const { defaultDatabasePath } = await import(
+    '../../../rag-index/init-schema.mjs'
+  );
+  return {
+    databasePath: resolveDatabasePath(defaultDatabasePath),
+    searchContext: async (options) => {
+      const { searchContext } = await import(
+        '../../mcp-semantic/tools/search-context.mjs'
+      );
+      return searchContext(options);
+    },
+  };
 }
 
 /** Captures the body of the `## Implementation phases` section up to the first validation-gates heading. */
@@ -323,7 +352,7 @@ const STEP_PATTERN =
  */
 /* istanbul ignore next: lazy-load default, covered by integration tests */
 async function defaultSearchContextFn(options) {
-  return (await loadSearchContext())(options);
+  return (await loadSearchContext()).searchContext(options);
 }
 
 /**
@@ -1589,6 +1618,10 @@ function buildSliceInstructions(descriptor, sliceId) {
  * names WHY the context is missing, plus a `null` token count instead of a
  * fabricated zero.
  *
+ * EVERY corpus search it issues carries an explicit `databasePath` resolved
+ * from the repository's local index, so the corpus route never depends on the
+ * ambient environment.
+ *
  * @param {Record<string, unknown>} descriptor - Resolved slice descriptor.
  * @param {string} sliceId - Exact slice identifier.
  * @param {Function} [searchContextFn] - Injectable Cortex search_context implementation.
@@ -1614,19 +1647,29 @@ async function fetchSliceContext(
     return emptyRagContext(primaryQuery, REASON_CORPUS_CLIENT_UNAVAILABLE);
   }
 
-  const baseOptions = {
-    limit: CONTEXT_RESULT_LIMIT,
-    budget: CONTEXT_TOKEN_BUDGET,
-    include_metadata: true,
-    context_format: 'json',
-    expand_query: true,
-    use_rerank: true,
-    metadata,
-  };
+  // The corpus target is resolved from the repository's own index, so every
+  // corpus search below carries an explicit `databasePath` and never falls
+  // back to the ambient `TURSO_DATABASE_URL`. The lazy load stays INSIDE the
+  // search try/catch, so a failed import degrades to the same
+  // `corpus_search_failed` reason token a failed search already produces and
+  // the dispatch packet stays self-contained.
+  /** @type {Record<string, unknown>} */
+  let baseOptions = {};
 
   /** @type {Array<Record<string, unknown>>} */
   const responses = [];
   try {
+    const { databasePath } = await loadSearchContext();
+    baseOptions = {
+      limit: CONTEXT_RESULT_LIMIT,
+      budget: CONTEXT_TOKEN_BUDGET,
+      include_metadata: true,
+      context_format: 'json',
+      expand_query: true,
+      use_rerank: true,
+      metadata,
+      databasePath,
+    };
     for (const query of queries) {
       responses.push(await searchContextFn({ ...baseOptions, query }));
     }

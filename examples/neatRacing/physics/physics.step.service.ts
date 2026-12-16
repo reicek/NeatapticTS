@@ -348,6 +348,30 @@ export const NEATRACING_PHYSICS_OFF_ROAD_SPEED_FLOOR_UNITS_PER_S =
 export const NEATRACING_PHYSICS_STEERING_RATE = 2;
 
 /**
+ * Depth hysteresis (chatter) half-band for the published slip angle (rad)
+ * (Step 30, AC-109-REPIN).
+ *
+ * The published slip is HELD when the re-derived slip only wobbles inside
+ * this band, eliminating per-tick re-derivation jitter. It still tracks
+ * real state changes because any move larger than the band snaps the
+ * publication to the re-derived value, and a true zero lateral velocity
+ * snaps the publication to exact zero so the countersteer / straight-line
+ * pins stay intact.
+ */
+export const NEATRACING_PHYSICS_SLIP_CHATTER_BAND_RAD = 0.001;
+
+/**
+ * First-order smoothing factor for the user-channel yaw-rate feedback
+ * (Step 30, AC-109-REPIN).
+ *
+ * The user channel (no turn-rate percent) blends the previous measured
+ * per-tick yaw rate with the freshly demanded per-tick yaw rate. The
+ * first tick of a state is always unsmoothed; the AI percent channel is
+ * untouched and stays bit-identical.
+ */
+export const NEATRACING_PHYSICS_USER_YAW_RATE_SMOOTHING_FACTOR = 0.1;
+
+/**
  * The USER turn-rate reduction at the TOP speed (Step 14T, AC-092).
  *
  * MEASURED (the RED decision, Step 14T): the mild reduction takes a
@@ -783,7 +807,24 @@ function advanceCarState(
     speedPercent,
     clampedInput.turnRatePercent,
   );
-  const yawRatePerTick = resolveYawRatePerTick(demandedTurnRateRadPerS);
+  const demandedYawRatePerTick = resolveYawRatePerTick(demandedTurnRateRadPerS);
+
+  // USER-CHANNEL YAW-RATE FEEDBACK (Step 30, AC-109-REPIN). The AI
+  // percent channel stays on the raw demanded yaw rate (byte-identical
+  // authority). The user channel blends the previously measured yaw rate
+  // with the freshly demanded rate, but the FIRST tick of a state is
+  // unsmoothed so the AC-091 one-resolved-number law remains exact on
+  // the leading edge.
+  const isUserChannel =
+    clampedInput.turnRatePercent === undefined ||
+    !Number.isFinite(clampedInput.turnRatePercent);
+  const yawRatePerTick =
+    isUserChannel && state.tick > 0
+      ? state.yawRate *
+          (1 - NEATRACING_PHYSICS_USER_YAW_RATE_SMOOTHING_FACTOR) +
+        demandedYawRatePerTick *
+          NEATRACING_PHYSICS_USER_YAW_RATE_SMOOTHING_FACTOR
+      : demandedYawRatePerTick;
   const nextHeading = wrapHeading(state.heading + yawRatePerTick);
 
   // Step 3: Integrate the longitudinal speed (locked Â§5.2 rates).
@@ -849,10 +890,22 @@ function advanceCarState(
       )
     : scrubbedSpeed;
   // Step 4d: the published slip angle (LD-15), from the POST-scrub speed.
-  const nextSlipAngle = computeSlipAngle(
+  // SLIP HYSTERESIS (Step 30, AC-109-REPIN): hold the published slip when
+  // the re-derived value only wobbles inside the chatter band, but always
+  // snap to the re-derived value when the car has no lateral velocity so
+  // the straight-line / countersteer exact-zero pins stay intact.
+  const rederivedSlipAngle = computeSlipAngle(
     nextLateralVelocity,
     nextSpeedAfterTraction,
   );
+  const slipAngleDelta = rederivedSlipAngle - state.slipAngle;
+  const nextSlipAngle =
+    nextLateralVelocity === 0
+      ? 0
+      : Math.abs(slipAngleDelta) <=
+          NEATRACING_PHYSICS_SLIP_CHATTER_BAND_RAD
+        ? state.slipAngle
+        : rederivedSlipAngle;
   // Step 4e: the POSE SPRING - the visible yaw accumulator. Its target is
   // the PUBLISHED slip (the ONE shared scalar: the same number the
   // traction law, the debug seam and the chase camera read), NOT the

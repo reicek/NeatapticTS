@@ -1,7 +1,7 @@
 /**
  * @fileoverview RED contract for the SHARED sanitized-environment builder.
  *
- * Slice: TR-S4-env-red — Phase 2, Step 04 of `plans/telemetry-repair.plans.md`.
+ * Slice: TR-S4-env-red — Phase 2, Step 04 of `plans/completed/telemetry-repair.plans.md`.
  *
  * THIS FILE IS THE RED CONTRACT AND IT IS AUTHORED BEFORE ANY PRODUCTION
  * BYTE. The shared module `scripts/agent-customization/mcp-env.mjs` does not

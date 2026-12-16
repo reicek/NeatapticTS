@@ -2371,6 +2371,18 @@ with the speed limited to 20km/h". The off-track limit is therefore
 20 km/h - a NAMED constant, never a magic number, and the ONE place
 the off-track limit is authored.
 
+### NEATRACING_PHYSICS_SLIP_CHATTER_BAND_RAD
+
+Depth hysteresis (chatter) half-band for the published slip angle (rad)
+(Step 30, AC-109-REPIN).
+
+The published slip is HELD when the re-derived slip only wobbles inside
+this band, eliminating per-tick re-derivation jitter. It still tracks
+real state changes because any move larger than the band snaps the
+publication to the re-derived value, and a true zero lateral velocity
+snaps the publication to exact zero so the countersteer / straight-line
+pins stay intact.
+
 ### NEATRACING_PHYSICS_SPAWN_HEADING_RADIANS
 
 Heading at spawn in radians: straight along +x (top-down race start).
@@ -2511,6 +2523,16 @@ peak the window is allowed to open on EITHER side. It keeps the R=8
 hold fully boosted at 17.8 m/s while making the boost fade long before
 the demo drive reaches the ~18.4 m/s point where the wide original
 window pushed the car off the served track.
+
+### NEATRACING_PHYSICS_USER_YAW_RATE_SMOOTHING_FACTOR
+
+First-order smoothing factor for the user-channel yaw-rate feedback
+(Step 30, AC-109-REPIN).
+
+The user channel (no turn-rate percent) blends the previous measured
+per-tick yaw rate with the freshly demanded per-tick yaw rate. The
+first tick of a state is always unsmoothed; the AI percent channel is
+untouched and stays bit-identical.
 
 ### PhysicsCarSpawnPose
 
