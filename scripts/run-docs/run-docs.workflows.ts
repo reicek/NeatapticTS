@@ -44,6 +44,7 @@ export async function runFullDocsWorkflow(): Promise<void> {
       label: 'Neatenstein bundles',
       scriptName: 'build:neatenstein',
     },
+    { label: 'NeatRacing bundles', scriptName: 'build:neatRacing' },
     { label: 'Semantic snapshot', scriptName: 'index:build-snapshot' },
   ]);
 
