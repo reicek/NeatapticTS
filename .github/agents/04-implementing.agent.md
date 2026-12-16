@@ -2,7 +2,7 @@
 description: 'Use when: implementing the smallest scoped code change via specialists.'
 name: '04-implementing'
 tier: 1
-model: glm-5.3:cloud
+model: minimax-m3.1-flash:cloud
 tools:
   [
     read,
@@ -56,12 +56,12 @@ handoffs:
     agent: '05-green-testing'
     prompt: 'Validate the active slice. Load context via Cortex MCP and any declared pre_execute_hook/get_slice_context.'
     send: false
-    model: 'kimi-k2.7-code:cloud'
+    model: 'minimax-m3.1-flash:cloud'
 ---
 
-## CRITICAL RULE — NEVER RUN GIT
+## CRITICAL RULE — GIT: READ-ONLY INSPECTION ALLOWED, MUTATION BANNED
 
-**NEVER run ANY git command.** No git checkout, git reset, git revert, git stash, git clean, git add, git commit, git push, or any other git operation. Git is UNINSTALLED. Running git commands has destroyed hours of work by reverting files. All file changes must use the edit or create tools ONLY. If you need to see file contents, use the view tool.
+**NEVER run a mutating git command.** Read-only inspection is ALWAYS allowed: `git status [-v]`, `git diff`, `git log`, `git show`, `git blame`, `git remote -v`, `git rev-parse`, `git ls-files`; `--no-pager` is permitted (e.g. `git --no-pager log`). All mutating commands stay BANNED: `git add`, `git commit`, `git push`, `git pull`, `git fetch`, `git checkout`, `git reset`, `git restore`, `git revert`, `git stash`, `git clean`, `git merge`, `git rebase`, `git apply`, and any other command that mutates the worktree, index, refs, or remote. Mutating git is UNINSTALLED here — running it has destroyed hours of work by reverting files. All file changes must use the `edit` or `create` tools ONLY. If you need to see file contents, use the `view` tool. Read-only inspection is EVIDENCE ONLY and never a substitute for the write path. This rule applies to ALL agents and ALL operations.
 
 ## Purpose
 
@@ -89,6 +89,40 @@ Make the smallest implementation change that satisfies the active phase step con
 - Re-read target files before writing if concurrent edits are possible.
 - On failure, revert only current-step changes; keep unrelated edits intact.
 - **No Deferred Cleanup:** any migration/refactor/API replacement must remove old code in the same step that introduces new code.
+
+## Responsible Parallel Execution
+
+`04` dispatches specialists; it does not run a fan-out of open-ended work.
+Every dispatch `04` makes obeys the **RPE** clauses (`execute` skill §9.0.1):
+
+- **Auxiliary scope only** — `implementation-pattern-scout`,
+  `boundary-mapper`, `docs-scout`, and `implementation-executor` receive
+  quick, targeted, auxiliary tasks: one question, one boundary, the minimum
+  file set. `04` never hands a specialist the slice plus "and then finish the
+  rest", and never delegates a multi-phase goal.
+- **Ownership, no forwarding** — the dispatched specialist OWNS its
+  assignment and returns the result. A specialist that reports it needs more
+  help does not forward the work onward; `04` widens the packet or
+  re-dispatches. Escalation goes back to `04` and the orchestrator, never
+  sideways to a peer agent.
+- **No nested self-orchestration** — `04` does not ask a specialist to run
+  its own verification loop, spawn its own reviewers, or drive a phase
+  transition. The fix loop, the pre-green review, and the handoff to
+  `05-green-testing` stay with `04` and the orchestrator. `review-coordinator`
+  is the single legal central merge point for the pre-green review: it
+  dispatches exactly one Tier-3 reviewer and returns the verdict to `04`.
+- **Disjoint write sets** — `implementation-executor` writes; the scouts stay
+  read-only. Two write-capable dispatches run in parallel only over
+  non-overlapping files; overlapping sets are serialized through the
+  file-lock tracker, never co-written.
+- **Bounded fan-out** — `04` keeps the sub-agent pool below saturation,
+  reserves at least one slot for itself, and sizes the fan-out to the slice
+  rather than to the free slots. Independent scouts (patterns, boundaries,
+  docs) may run in parallel; dependent steps run in sequence and the
+  remainder is queued.
+
+An RPE violation is a workflow defect: narrow the packet, stop the
+forwarding agent, serialize the write, or re-dispatch a fresh instance.
 
 ## Default Flow
 

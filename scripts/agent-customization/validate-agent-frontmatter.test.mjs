@@ -14,7 +14,14 @@ import { jest } from '@jest/globals';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { writeFile, rm, rename, mkdir } from 'node:fs/promises';
+import {
+  writeFile,
+  rm,
+  rename,
+  mkdir,
+  readFile,
+  readdir,
+} from 'node:fs/promises';
 
 const REPO_ROOT = path.resolve();
 const SCRIPT_PATH = path.resolve(
@@ -348,7 +355,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           'zz-test-bad-skills.agent.md',
-          '---\nname: zz-test-bad-skills\ndescription: test\nskills: not-an-array\nmodel: glm-5.3-flash:cloud\nuser-invocable: false\n---\n## Output format',
+          '---\nname: zz-test-bad-skills\ndescription: test\nskills: not-an-array\nmodel: minimax-m3.1-flash:cloud\nuser-invocable: false\n---\n## Output format',
         ),
       );
 
@@ -356,7 +363,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           'zz-test-bad-target.agent.md',
-          '---\nname: zz-test-bad-target\ndescription: test\ntarget: bad-platform\ntools: [read]\nskills: []\nmodel: glm-5.3-flash:cloud\nuser-invocable: false\n---\n## Output format',
+          '---\nname: zz-test-bad-target\ndescription: test\ntarget: bad-platform\ntools: [read]\nskills: []\nmodel: minimax-m3.1-flash:cloud\nuser-invocable: false\n---\n## Output format',
         ),
       );
 
@@ -364,7 +371,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           'zz-test-subagent-errors.agent.md',
-          '---\nname: zz-test-subagent-errors\ndescription: test\ntools: [unknown-tool]\nagents: [zz-test-subagent-errors, nonexistent-agent]\nskills: [nonexistent-skill]\nmodel: glm-5.3-flash:cloud\nuser-invocable: false\n---\n## Output format',
+          '---\nname: zz-test-subagent-errors\ndescription: test\ntools: [unknown-tool]\nagents: [zz-test-subagent-errors, nonexistent-agent]\nskills: [nonexistent-skill]\nmodel: minimax-m3.1-flash:cloud\nuser-invocable: false\n---\n## Output format',
         ),
       );
 
@@ -382,7 +389,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           '03-zz-test-sdlc-wrong.agent.md',
-          '---\nname: 03-red-testing\ndescription: test\nskills: []\nmodel: glm-5.3-flash:cloud\nuser-invocable: true\n---\n```structured-v1\nOUTPUT_CONTRACT: structured-v1\nTASK_STATUS: SUCCESS\nTIER: 1\nROLE: 03-red-testing\nTASK_RECEIVED: test\nFILES_READ:\nFILES_CHANGED:\nKEY_FINDINGS:\nACTIONS_TAKEN:\nVALIDATION_EVIDENCE:\nBLOCKERS:\nRISKS_OR_GAPS:\nLEARNING_EVENT_NEEDED: false\nSUGGESTED_NEXT_AGENT: none\nPHASE_COMPLETE: false\nSUB_ORCHESTRATORS_USED:\nSUMMARY: test\n```\n',
+          '---\nname: 03-red-testing\ndescription: test\nskills: []\nmodel: minimax-m3.1-flash:cloud\nuser-invocable: true\n---\n```structured-v1\nOUTPUT_CONTRACT: structured-v1\nTASK_STATUS: SUCCESS\nTIER: 1\nROLE: 03-red-testing\nTASK_RECEIVED: test\nFILES_READ:\nFILES_CHANGED:\nKEY_FINDINGS:\nACTIONS_TAKEN:\nVALIDATION_EVIDENCE:\nBLOCKERS:\nRISKS_OR_GAPS:\nLEARNING_EVENT_NEEDED: false\nSUGGESTED_NEXT_AGENT: none\nPHASE_COMPLETE: false\nSUB_ORCHESTRATORS_USED:\nSUMMARY: test\n```\n',
         ),
       );
 
@@ -390,7 +397,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           'zz-test-hidden-no-contract.agent.md',
-          '---\nname: zz-test-hidden-no-contract\ndescription: test\nuser-invocable: false\nskills: []\nmodel: glm-5.3-flash:cloud\n---\nbody without contract',
+          '---\nname: zz-test-hidden-no-contract\ndescription: test\nuser-invocable: false\nskills: []\nmodel: minimax-m3.1-flash:cloud\n---\nbody without contract',
         ),
       );
 
@@ -406,7 +413,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           'flappy-architecture-polish.agent.md',
-          '---\nname: flappy-architecture-polish\ndescription: test\nuser-invocable: false\nskills: []\nmodel: glm-5.3-flash:cloud\n---\n## Output format',
+          '---\nname: flappy-architecture-polish\ndescription: test\nuser-invocable: false\nskills: []\nmodel: minimax-m3.1-flash:cloud\n---\n## Output format',
         ),
       );
 
@@ -414,7 +421,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           '03-zz-test-structured-bad.agent.md',
-          '---\nname: zz-test-structured-bad\ndescription: test\nskills: []\nmodel: glm-5.3-flash:cloud\nuser-invocable: true\n---\n```structured-v1\nTIER: 2\nROLE: wrong-role\nOUTPUT_CONTRACT: wrong-value\nTASK_STATUS: SUCCESS\nthis line does not match\n```\n',
+          '---\nname: zz-test-structured-bad\ndescription: test\nskills: []\nmodel: minimax-m3.1-flash:cloud\nuser-invocable: true\n---\n```structured-v1\nTIER: 2\nROLE: wrong-role\nOUTPUT_CONTRACT: wrong-value\nTASK_STATUS: SUCCESS\nthis line does not match\n```\n',
         ),
       );
 
@@ -423,7 +430,7 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       tempFiles.push(
         await createTempAgent(
           'green-test-failure-triage-coordinator.agent.md',
-          '---\nname: green-test-failure-triage-coordinator\ndescription: test\nuser-invocable: false\nskills: []\nmodel: glm-5.3-flash:cloud\n---\n```structured-v1\nTIER: 2\nROLE: wrong-role\nOUTPUT_CONTRACT: wrong-value\nTASK_STATUS: SUCCESS\n```\n',
+          '---\nname: green-test-failure-triage-coordinator\ndescription: test\nuser-invocable: false\nskills: []\nmodel: minimax-m3.1-flash:cloud\n---\n```structured-v1\nTIER: 2\nROLE: wrong-role\nOUTPUT_CONTRACT: wrong-value\nTASK_STATUS: SUCCESS\n```\n',
         ),
       );
 
@@ -485,6 +492,129 @@ describe('validate-agent-frontmatter error-path coverage', () => {
       process.exitCode = 0;
     } finally {
       await rename(backupPath, agentPath);
+    }
+  });
+});
+
+/**
+ * Proves the single-model posture that slice TR-S2-models establishes.
+ *
+ * The strict allow-list must admit exactly ONE approved model, every agent in
+ * the tree must declare exactly that model, and the validator source must not
+ * carry the degenerate duplicate copies the collapse removed.
+ */
+describe('validate-agent-frontmatter single-model posture', () => {
+  const AGENTS_DIR = path.join(REPO_ROOT, '.github/agents');
+  const APPROVED_MODEL = 'minimax-m3.1-flash:cloud';
+  const ALLOW_LIST_MESSAGE =
+    'Strict mode allows only the configured SDLC model pool.';
+
+  it('declares the approved model exactly once as a named constant', async () => {
+    const source = await readFile(SCRIPT_PATH, 'utf8');
+    const literalOccurrences = source.split(`'${APPROVED_MODEL}'`).length - 1;
+    const namedConstantDeclarations = [
+      ...source.matchAll(
+        /^const [A-Za-z0-9_]+ = 'minimax-m3\.1-flash:cloud';$/gmu,
+      ),
+    ].length;
+
+    assert.equal(
+      literalOccurrences,
+      1,
+      `expected exactly one literal copy of ${APPROVED_MODEL}, found ${literalOccurrences}`,
+    );
+    assert.equal(
+      namedConstantDeclarations,
+      1,
+      'expected exactly one named constant holding the approved model',
+    );
+  });
+
+  it('declares exactly one distinct model across every agent in the tree', async () => {
+    const agentFileNames = (await readdir(AGENTS_DIR)).filter((fileName) =>
+      fileName.endsWith('.agent.md'),
+    );
+    const declaredModels = new Set();
+    const agentsWithoutModel = [];
+
+    for (const fileName of agentFileNames) {
+      const text = await readFile(path.join(AGENTS_DIR, fileName), 'utf8');
+      const parsed = realUtils.parseFrontmatter(text, fileName);
+      const model = parsed.data.model;
+
+      if (typeof model !== 'string' || model.length === 0) {
+        agentsWithoutModel.push(fileName);
+        continue;
+      }
+      declaredModels.add(model);
+    }
+
+    assert.deepEqual(
+      [...declaredModels],
+      [APPROVED_MODEL],
+      'every agent must declare the single approved model',
+    );
+    assert.deepEqual(
+      agentsWithoutModel,
+      [],
+      'every agent must declare a model',
+    );
+  });
+
+  it('admits the approved model and rejects every other model in strict mode', async () => {
+    const approvedAgentPath = path.join(
+      AGENTS_DIR,
+      'zz-test-approved-model.agent.md',
+    );
+    const otherModelAgentPath = path.join(
+      AGENTS_DIR,
+      'zz-test-other-model.agent.md',
+    );
+    const approvedRelativePath =
+      '.github/agents/zz-test-approved-model.agent.md';
+    const otherModelRelativePath =
+      '.github/agents/zz-test-other-model.agent.md';
+
+    try {
+      await writeFile(
+        approvedAgentPath,
+        '---\nname: zz-test-approved-model\ndescription: test\nuser-invocable: false\nskills: []\nmodel: minimax-m3.1-flash:cloud\n---\n## Output format\n',
+        'utf8',
+      );
+      await writeFile(
+        otherModelAgentPath,
+        '---\nname: zz-test-other-model\ndescription: test\nuser-invocable: false\nskills: []\nmodel: Other Provider (Other)\n---\n## Output format\n',
+        'utf8',
+      );
+
+      const result = spawnSync(
+        process.execPath,
+        [SCRIPT_PATH, '--json', '--strict'],
+        { cwd: REPO_ROOT, encoding: 'utf8' },
+      );
+      const parsed = JSON.parse(result.stdout);
+      const issuesFor = (relativePath) =>
+        (parsed.issues ?? []).filter((entry) => entry.path === relativePath);
+
+      assert.deepEqual(
+        issuesFor(approvedRelativePath),
+        [],
+        'the approved model must pass strict mode without a single issue',
+      );
+      assert.equal(
+        issuesFor(otherModelRelativePath).length,
+        1,
+        'a model outside the pool must produce exactly one strict-mode issue',
+      );
+      assert.ok(
+        issuesFor(otherModelRelativePath)[0].message.includes(
+          ALLOW_LIST_MESSAGE,
+        ),
+        `expected the allow-list message, got: ${JSON.stringify(issuesFor(otherModelRelativePath))}`,
+      );
+    } finally {
+      await rm(approvedAgentPath, { force: true });
+      await rm(otherModelAgentPath, { force: true });
     }
   });
 });

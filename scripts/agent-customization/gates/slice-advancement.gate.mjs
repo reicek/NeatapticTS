@@ -23,8 +23,17 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { parseArgs } from '../customization-utils.mjs';
+import { extractStatus, parseArgs } from '../customization-utils.mjs';
+import {
+  GATE_MAX_BUFFER_BYTES,
+  GATE_TIMEOUT_OVERHEAD_MS,
+  isTimeoutError,
+  resolveSubGateTimeoutMs,
+  SUB_GATE_TIMEOUT_BUDGETS,
+} from '../gate-timeout-budgets.mjs';
+import { summarizeSubGateResults } from './slice-advancement-aggregation.mjs';
 
 const REPO_ROOT = path.resolve(
   path.dirname(new URL(import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1'),
@@ -40,6 +49,12 @@ const GATES_DIR = path.join(
   'gates',
 );
 
+const SESSION_OVERRIDE_PATH = path.join(
+  REPO_ROOT,
+  'data',
+  'mcp-session-override.json',
+);
+
 const options = parseArgs(process.argv.slice(2));
 
 // parseArgs doesn't handle --slice-id or --changed-files, so parse them directly
@@ -52,6 +67,10 @@ const changedFilesRaw = (() => {
   const arg = rawArgv.find((a) => a.startsWith('--changed-files='));
   return arg ? arg.slice('--changed-files='.length) : '';
 })();
+const planArg = (() => {
+  const arg = rawArgv.find((a) => a.startsWith('--plan='));
+  return arg ? arg.slice('--plan='.length).trim() : '';
+})();
 
 if (!options.json && options.help !== undefined) {
   console.log(`slice-advancement gate — master consolidated gate
@@ -63,6 +82,10 @@ Options:
   --json               Output JSON gate contract
   --slice-id=<id>      Slice identifier (required)
   --changed-files=f1,f2  Comma-separated changed file paths
+  --plan=<path>        Forward the plan to plan-command-lint and
+                       specialist-review (auto-resolved from
+                       data/mcp-session-override.json or a unique [WIP]
+                       plan when omitted)
   --help               Show this help text
 `);
   process.exitCode = 0;
@@ -85,7 +108,7 @@ if (!sliceId) {
   } else {
     console.log('FAIL slice-advancement gate — missing --slice-id');
   }
-  process.exitCode = 1;
+  process.exit(1);
 }
 
 /**
@@ -95,22 +118,30 @@ if (!sliceId) {
  * - **Content failure** (`gate_error: false`, `pass: false`): the sub-gate
  *   ran successfully but found a real issue (test failure, lint error). These
  *   count toward the consolidated `pass` boolean.
- * - **Tooling error** (`gate_error: true`): the sub-gate crashed, timed out, or
- *   produced unparseable output. These are logged as warnings and do NOT cause
- *   the consolidated gate to hard-fail.
+ * - **Tooling error** (`gate_error: true`): the sub-gate crashed or produced
+ *   unparseable output. These are logged as warnings and do NOT cause the
+ *   consolidated gate to hard-fail.
+ *
+ * A **timeout** is reported separately (`timed_out: true`). Unlike a generic
+ * tooling error, a timeout means the sub-gate was KILLED before it produced
+ * a verdict, so the slice was never validated. Timeouts therefore DO fail the
+ * consolidated gate — a silent skip would report a green slice that no
+ * validation actually covered.
  *
  * @param {string} gateName - gate script filename (without .gate.mjs)
  * @param {string[]} extraArgs - additional CLI args
- * @returns {{ gate: string, pass: boolean, evidence: object, fixHint: string|null, gate_error: boolean, raw: string }}
+ * @returns {{ gate: string, pass: boolean, evidence: object, fixHint: string|null, gate_error: boolean, timed_out: boolean, timeoutMs: number, raw: string }}
  */
 function runSubGate(gateName, extraArgs = []) {
   const gatePath = path.join(GATES_DIR, `${gateName}.gate.mjs`);
   const args = ['--json', ...extraArgs];
+  const timeoutMs = resolveSubGateTimeoutMs(gateName);
   try {
     const stdout = execFileSync('node', [gatePath, ...args], {
       cwd: REPO_ROOT,
       encoding: 'utf8',
-      timeout: 120000,
+      timeout: timeoutMs,
+      maxBuffer: GATE_MAX_BUFFER_BYTES,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const parsed = JSON.parse(stdout);
@@ -120,6 +151,8 @@ function runSubGate(gateName, extraArgs = []) {
       evidence: parsed.evidence || {},
       fixHint: parsed.fixHint || null,
       gate_error: false,
+      timed_out: false,
+      timeoutMs,
       raw: stdout.trim(),
     };
   } catch (err) {
@@ -136,6 +169,8 @@ function runSubGate(gateName, extraArgs = []) {
           evidence: parsed.evidence || {},
           fixHint: parsed.fixHint || null,
           gate_error: false,
+          timed_out: false,
+          timeoutMs,
           raw: stdout.trim(),
         };
       } catch {
@@ -143,12 +178,20 @@ function runSubGate(gateName, extraArgs = []) {
       }
     }
     // Genuine tooling failure: exception, crash, timeout, or missing script.
+    const timedOut = isTimeoutError(err);
     return {
       gate: gateName,
       pass: false,
-      evidence: { error: err.message },
-      fixHint: `Run 'node scripts/agent-customization/gates/${gateName}.gate.mjs --json' to see details.`,
+      evidence: {
+        error: err.message,
+        ...(timedOut ? { timeoutMs, timedOut: true } : {}),
+      },
+      fixHint: timedOut
+        ? `Sub-gate '${gateName}' exceeded its ${timeoutMs} ms budget and was killed before it produced a verdict. Re-run it directly (node scripts/agent-customization/gates/${gateName}.gate.mjs --json) to see where it stalls, or narrow the slice.`
+        : `Run 'node scripts/agent-customization/gates/${gateName}.gate.mjs --json' to see details.`,
       gate_error: true,
+      timed_out: timedOut,
+      timeoutMs,
       raw: stdout || err.message,
     };
   }
@@ -165,7 +208,12 @@ function classifySeverity(files) {
     const stdout = execFileSync(
       'node',
       [gatePath, '--json', `--input=${files.join(',')}`],
-      { cwd: REPO_ROOT, encoding: 'utf8', timeout: 30000 },
+      {
+        cwd: REPO_ROOT,
+        encoding: 'utf8',
+        timeout: 30000,
+        maxBuffer: GATE_MAX_BUFFER_BYTES,
+      },
     );
     const parsed = JSON.parse(stdout);
     const classification = parsed.evidence?.classification || {};
@@ -178,6 +226,60 @@ function classifySeverity(files) {
   }
 }
 
+/**
+ * Resolve the plan path forwarded to the plan-command-lint and
+ * specialist-review sub-gates.
+ *
+ * Without a forwarded plan, plan-command-lint silently falls back to its own
+ * hard-coded DEFAULT_PLAN (plans/orchestration-fixes.plans.md), linting a
+ * stale plan instead of the active one. The same hazard applies to
+ * specialist-review: it must validate the ACTIVE plan's specialist-review
+ * evidence, not a completed plan that happens to carry the legacy
+ * VALIDATION_EVIDENCE token. Precedence:
+ *   1. Explicit --plan CLI argument.
+ *   2. Active plan recorded in data/mcp-session-override.json (plan_path).
+ *   3. A unique top-level [WIP] plan in plans/ (mirrors the sibling
+ *      plan-slice-quality / step-packet scan convention).
+ * Returns null when nothing resolves, in which case each sub-gate keeps
+ * its documented default rather than guessing.
+ *
+ * @returns {Promise<string|null>} Repo-relative plan path, or null.
+ */
+async function resolveActivePlanPath() {
+  if (planArg) {
+    return planArg;
+  }
+
+  try {
+    const override = JSON.parse(await readFile(SESSION_OVERRIDE_PATH, 'utf8'));
+    if (typeof override?.plan_path === 'string' && override.plan_path.trim()) {
+      return override.plan_path.trim();
+    }
+  } catch {
+    // Missing, malformed, or unreadable override file — fall through.
+  }
+
+  try {
+    const entries = await readdir(path.join(REPO_ROOT, 'plans'));
+    const wipPlans = [];
+    for (const name of entries) {
+      if (!name.endsWith('.plans.md')) continue;
+      const planPath = `plans/${name}`;
+      const text = await readFile(path.join(REPO_ROOT, planPath), 'utf8');
+      if (extractStatus(text) === 'WIP') {
+        wipPlans.push(planPath);
+      }
+    }
+    if (wipPlans.length === 1) {
+      return wipPlans[0];
+    }
+  } catch {
+    // plans/ unreadable — fall through to null.
+  }
+
+  return null;
+}
+
 // Parse changed files
 const changedFiles = changedFilesRaw
   .split(',')
@@ -186,6 +288,9 @@ const changedFiles = changedFilesRaw
 
 // Step 1: Classify severity
 const { severity, specialistCount } = classifySeverity(changedFiles);
+
+// Step 1b: Resolve the plan forwarded to plan-command-lint and specialist-review.
+const activePlanPath = await resolveActivePlanPath();
 
 // Step 2: Run gates based on severity
 // TRIVIAL gates always run
@@ -214,6 +319,17 @@ const results = gatesToRun.map((gateName) => {
     extraArgs.push(`--changed-files=${changedFiles.join(',')}`);
     extraArgs.push('--exemptions=coverage/coverage-exemptions.json');
   }
+  if (gateName === 'plan-command-lint' && activePlanPath) {
+    extraArgs.push(`--plan=${activePlanPath}`);
+  }
+  // Forward the ACTIVE plan to specialist-review as well. Without it, the
+  // sub-gate falls back to its own DEFAULT plan (a COMPLETED plan under
+  // plans/completed/), so the consolidated gate would validate a stale
+  // artifact and report a green specialist-review that never touched the
+  // plan being advanced.
+  if (gateName === 'specialist-review' && activePlanPath) {
+    extraArgs.push(`--plan=${activePlanPath}`);
+  }
   return runSubGate(gateName, extraArgs);
 });
 
@@ -221,20 +337,18 @@ const results = gatesToRun.map((gateName) => {
 // gate_error sub-gates (tooling failures) are excluded from the pass
 // calculation; only content failures (pass: false, gate_error: false) cause
 // the consolidated gate to fail.
-const erroredGates = results.filter((r) => r.gate_error);
-const contentGates = results.filter((r) => !r.gate_error);
-const failedGates = contentGates.filter((r) => !r.pass);
-const allPassed = failedGates.length === 0;
-
-// Build the sub_gates array — one entry per sub-gate with name, pass,
-// fixHint, and gate_error.
-const sub_gates = results.map((r) => ({
-  name: r.gate,
-  pass: r.pass,
-  fixHint: r.fixHint,
-  gate_error: r.gate_error,
-  ...(r.gate_error ? { error: r.evidence?.error } : {}),
-}));
+//
+// A TIMED-OUT sub-gate is the one exception: it was killed before it could
+// produce a verdict, so the slice it covers was never validated. Reporting
+// such a slice as green would be a false green, so timeouts fail the
+// consolidated gate.
+const {
+  allPassed,
+  failedGates,
+  erroredGates,
+  timedOutGates,
+  sub_gates,
+} = summarizeSubGateResults(results);
 
 const result = {
   pass: allPassed,
@@ -245,17 +359,24 @@ const result = {
     sliceId,
     severity,
     specialistCount,
+    planCommandLintPlan: activePlanPath,
+    specialistReviewPlan: activePlanPath,
     gatesRun: gatesToRun,
     gateCount: gatesToRun.length,
     results: sub_gates,
-    failedGates: failedGates.map((r) => r.name),
-    erroredGates: erroredGates.map((r) => r.gate),
+    failedGates,
+    erroredGates,
+    timedOutGates,
+    timeoutBudgetMs: SUB_GATE_TIMEOUT_BUDGETS,
+    timeoutOverheadMs: GATE_TIMEOUT_OVERHEAD_MS,
   },
   fixHint: allPassed
     ? erroredGates.length > 0
-      ? `All content gates passed for slice ${sliceId} (${severity}). ${erroredGates.length} gate(s) errored (tooling failure) and were skipped: ${erroredGates.map((r) => r.gate).join(', ')}.`
+      ? `All content gates passed for slice ${sliceId} (${severity}). ${erroredGates.length} gate(s) errored (tooling failure) and were skipped: ${erroredGates.join(', ')}.`
       : `All ${gatesToRun.length} gates passed for slice ${sliceId} (${severity}).`
-    : `Failed gates: ${failedGates.map((r) => r.name).join(', ')}. Fix the issues and re-run. Details: ${failedGates.map((r) => r.fixHint).join(' | ')}`,
+    : timedOutGates.length > 0
+      ? `Timed out: ${timedOutGates.join(', ')}. The sub-gate(s) were killed before producing a verdict, so the slice was NOT validated. Details: ${results.filter((r) => r.timed_out).map((r) => r.fixHint).join(' | ')}`
+      : `Failed gates: ${failedGates.join(', ')}. Fix the issues and re-run. Details: ${results.filter((r) => !r.gate_error && !r.pass).map((r) => r.fixHint).join(' | ')}`,
   owner: 'orchestrator (Agent Zero)',
 };
 
@@ -266,7 +387,10 @@ if (options.json) {
     `${allPassed ? 'PASS' : 'FAIL'} slice-advancement gate — slice ${sliceId} (${severity}, ${gatesToRun.length} gates)`,
   );
   for (const r of results) {
-    if (r.gate_error) {
+    if (r.timed_out) {
+      console.log(`  [TIMEOUT] ${r.gate} — killed after ${r.timeoutMs} ms`);
+      if (r.fixHint) console.log(`          ${r.fixHint}`);
+    } else if (r.gate_error) {
       console.log(`  [ERROR] ${r.gate} — tooling failure, skipped`);
       if (r.fixHint) console.log(`          ${r.fixHint}`);
     } else if (!r.pass) {

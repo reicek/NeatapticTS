@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 
+import { buildSanitizedEnv } from '../mcp-env.mjs';
+
 jest.unstable_mockModule('./mcp-utils.mjs', () => ({
   emitSelfCheckReport: jest.fn(),
   formatToolResult: jest.fn((r) => r),
@@ -84,6 +86,73 @@ function fakeChild() {
     kill: jest.fn(),
     _handlers: handlers,
   };
+}
+
+/**
+ * Spawn the lazy facade's MCP server child while the ambient environment
+ * carries a polluted `TURSO_*` family, and return the options the facade
+ * handed to `spawn`.
+ *
+ * The ambient variables are restored before the helper returns, so the
+ * captured spawn options are the only evidence of what the child received.
+ * The child answers `initialize` and the forwarded `tools/call`, so the
+ * dispatch settles instead of hanging on an unanswered request.
+ *
+ * @param {Record<string, string>} [configEnv] - Facade-level env overrides.
+ * @returns {Record<string, unknown>} The options object handed to `spawn`.
+ */
+async function spawnFacadeChildWithAmbientTurso(configEnv = {}) {
+  const child = fakeChild();
+  childProcess.spawn.mockReturnValue(child);
+  child.stdin.write.mockImplementation((line) => {
+    const msg = JSON.parse(line);
+    if (msg.method === 'notifications/initialized') {
+      return;
+    }
+    process.nextTick(() => {
+      const result =
+        msg.method === 'initialize'
+          ? { protocolVersion: '2024-11-05' }
+          : { content: [{ type: 'text', text: 'spawned' }] };
+      child._handlers.data(
+        Buffer.from(
+          JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\n',
+        ),
+      );
+    });
+  });
+
+  const ambientTurso = {
+    TURSO_DATABASE_URL: 'libsql://ambient.turso.io',
+    TURSO_AUTH_TOKEN: 'ambient-token',
+    TURSO_SYNC_URL: 'libsql://ambient-sync.turso.io',
+  };
+  const originals = new Map();
+  for (const [key, value] of Object.entries(ambientTurso)) {
+    originals.set(key, process.env[key]);
+    process.env[key] = value;
+  }
+
+  try {
+    const facade = createLazyFacade({ ...baseConfig, env: configEnv });
+    await facade.dispatch({
+      jsonrpc: '2.0',
+      id: 40,
+      method: 'tools/call',
+      params: { name: 'test-facade', arguments: { operation: 'search' } },
+    });
+  } finally {
+    for (const [key, value] of originals) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
+
+  assert.strictEqual(childProcess.spawn.mock.calls.length, 1);
+  return childProcess.spawn.mock.calls[0][2];
 }
 
 beforeEach(() => {
@@ -1391,6 +1460,51 @@ describe('createLazyFacade', () => {
     assert.strictEqual(res.result.isError, true);
     assert.ok(res.result.content[0].text.includes('code=null'));
     assert.ok(res.result.content[0].text.includes('signal=null'));
+  });
+
+  it('never hands TURSO_DATABASE_URL to the spawned MCP server child', async () => {
+    const spawnOptions = await spawnFacadeChildWithAmbientTurso();
+
+    assert.strictEqual(spawnOptions.env.TURSO_DATABASE_URL, undefined);
+  });
+
+  it('drops every TURSO_* entry whatever its case from the spawned MCP server child env', async () => {
+    const spawnOptions = await spawnFacadeChildWithAmbientTurso({
+      turso_database_url: 'libsql://config.turso.io',
+      Turso_Sync_Url: 'libsql://config-sync.turso.io',
+      NEATAPTIC_FACADE_PROBE: 'kept',
+    });
+
+    const survivors = Object.keys(spawnOptions.env).filter((key) =>
+      key.toUpperCase().startsWith('TURSO_'),
+    );
+    assert.deepStrictEqual(survivors, []);
+  });
+
+  it('keeps every other variable the spawned MCP server child needs', async () => {
+    const spawnOptions = await spawnFacadeChildWithAmbientTurso({
+      NEATAPTIC_FACADE_PROBE: 'kept',
+    });
+
+    const missingAmbientKeys = Object.keys(process.env)
+      .filter((key) => !key.toUpperCase().startsWith('TURSO_'))
+      .filter((key) => !(key in spawnOptions.env));
+    assert.deepStrictEqual(missingAmbientKeys, []);
+    assert.strictEqual(spawnOptions.env.NEATAPTIC_FACADE_PROBE, 'kept');
+  });
+
+  it('anchors the spawned MCP server child cwd at the repository root', async () => {
+    const spawnOptions = await spawnFacadeChildWithAmbientTurso();
+
+    assert.strictEqual(spawnOptions.cwd, mcpUtils.MCP_REPO_ROOT);
+  });
+
+  it('hands the spawned MCP server child exactly the shared sanitized environment', async () => {
+    const configEnv = { NEATAPTIC_FACADE_PROBE: 'kept' };
+    const spawnOptions = await spawnFacadeChildWithAmbientTurso(configEnv);
+
+    const expected = buildSanitizedEnv({ ...process.env, ...configEnv });
+    assert.deepStrictEqual(spawnOptions.env, expected);
   });
 });
 

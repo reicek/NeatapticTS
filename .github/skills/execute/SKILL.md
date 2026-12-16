@@ -49,12 +49,15 @@ When invoked with `/execute @plan.md`:
 10. **Update the plan** (§13): status, evidence, next boundary.
 11. **When all steps in a phase are DONE**, dispatch `07-logging` to compress
     the phase to logs.
-12. **When the plan is complete**, update with final status + resume point.
+12. **When the plan is complete**, update with final status + resume point,
+    then archive the plan/log/research trio to `plans/completed/`, sync inbound
+    references to the archived path, and refresh the RAG index (procedure:
+    `tracker-handoff`).
 
 Pragmatic mode (if the plan declares `## Mandates`) overrides the ceremony:
-broad slices mean one dispatch per phase/step, follow-ups go to the same
-idle agent via `write_agent`, and the plan-verification green-light cycle may
-be bypassed when authorized. See §5 for the full mandate rules.
+broad slices mean one dispatch per phase/step, every re-dispatch is a **fresh**
+agent instance, and the plan-verification green-light cycle may be bypassed
+when authorized. See §5 for the full mandate rules.
 
 ## §2 — Tier Graph & Delegation Rules
 
@@ -217,10 +220,10 @@ follow the mandate over the default ceremony:
 1. **Broad slices.** When a plan declares broad slices (e.g., one slice per
    phase), the orchestrator dispatches **one agent per phase/slice** and
    does not subdivide into micro-slices or spawn redundant red/green/doc
-   sub-slices. A phase that needs a second pass is handled by sending a
-   follow-up to the **same** (still idle) agent via `write_agent`, not by
-   spawning a fresh instance. Broad slices override "SLICES MUST BE THIN"
-   for the declaring plan only, but must not span multiple SDLC phases.
+   sub-slices. A phase that needs a second pass is handled by dispatching a
+   **fresh** agent instance for that pass — an idle instance is never reused
+   or recycled (RPE-6). Broad slices override "SLICES MUST BE THIN" for the
+   declaring plan only, but must not span multiple SDLC phases.
 2. **Bypass legacy ceremony.** When authorized, agents MAY skip the
    plan-verification green-light cycle, per-AC gate calls, fix-packet YAML
    ceremony, and the strict three-phase loop when doing so accelerates
@@ -241,9 +244,12 @@ follow the mandate over the default ceremony:
 declares pragmatic mode with bypass, the orchestrator MAY skip the
 verification gate (§8).
 
-**Idle-agent reuse under pragmatic mode:** follow-ups go to the same idle
-agent via `write_agent`. Max 2 reuse iterations before spawning a fresh
-instance. Convergence tracker counts both fresh and fast-path iterations.
+**Fresh instances under pragmatic mode:** every follow-up, second pass, and
+fix iteration is dispatched as a **fresh** agent instance. Idle instances are
+never reused or recycled — a recycled instance carries stale context and
+silently breaks the thin-scope and RAG-only rules. The convergence tracker
+counts each fresh dispatch as one iteration; the `fix-inline` reuse fast-path
+no longer exists (§11).
 
 Pragmatic mode is **plan-scoped**, not global. The mandates apply only to
 the plan that declares them; other plans retain the default strict ceremony.
@@ -389,13 +395,17 @@ iteration <n> status=<failed|passed>` markers, counts iterations, and
      `04-implementing` instance. _(complex tier only; trivial and moderate
      slices do not invoke the convergence tracker)_
 5. **Advance**: When green gives OK, the orchestrator records
-   `VALIDATION_EVIDENCE`, updates the active plan (§13), and moves to the
+   `VALIDATION_EVIDENCE`, runs the **lean telemetry review** for the closed
+   slice over the existing ledgers only — four categories: failures,
+   unavailable data, anomalies, and optimization (procedure in
+   `tracker-handoff`) — updates the active plan (§13), and moves to the
    next step or slice. After all slices in a step pass, call
    `06-documenting` to run docs-quality checks and close the step.
 6. **Phase Compression**: When all steps in a phase are marked `[DONE]` and
-   green validation has passed, dispatch `07-logging` to compress the
-   completed phase to logs before advancing. This is mandatory, not
-   optional. Skipping phase compression is a workflow violation.
+   green validation has passed, run the **lean telemetry review** for the
+   closed phase, then dispatch `07-logging` to compress the completed phase
+   to logs before advancing. This is mandatory, not optional. Skipping phase
+   compression is a workflow violation.
 
 ### Inline Rules (stated once, apply to all tiers)
 
@@ -409,17 +419,40 @@ iteration <n> status=<failed|passed>` markers, counts iterations, and
   unconstrained `jest`) in a single shell invocation. Always run targeted
   tests with `--testPathPattern`, `--testNamePattern`, or equivalent
   focused selectors. If the full regression matrix is genuinely required,
-  run it as separate sequential batched calls (`npm run build`, then
-  `npm run jest:base`, then `npm run jest:esm-ts`, then `npm run jest:mjs`,
-  then `npm run lint`), each in its own shell, or escalate to `00-helping`.
+  dispatch a **dedicated fresh runner agent** for it (§9.3) — never bundle it
+  with slice work — or escalate to `00-helping`.
 - **`04-implementing` may run TARGETED tests only.** The implementation
   agent may run a focused Jest slice as a preflight smoke check on files it
   changed. It must **never** run the full test suite, `coverage`, or any
   broad regression command. Acceptance-criteria validation remains the
   exclusive responsibility of `05-green-testing`.
+- **Long-Running Commands Run Alone (§9.3).** A long-running command — broad
+  test suite, whole-repo build or lint, RAG indexing — MUST NOT be bundled
+  with other slice work. Dispatch a dedicated fresh agent that runs only
+  that command and returns its result. The orchestrator never runs one
+  inline beside live slice work.
+- **Completion Notice, Not Polling (§9.2).** The orchestrator waits for the
+  automatic completion notice. Repeated `read_agent` calls against the same
+  agent are a workflow defect — at most one observation call per agent, and
+  only to retrieve a finished result, capture a hard-stop handoff, or take a
+  single blocking wait.
+- **~20-Minute Target, Hard Stop at >30 Minutes (§9.1).** Slices target ~20
+  minutes. An instance still running past 30 minutes is over budget: order
+  the stop, capture the structured handoff (gap report), and dispatch a
+  fresh instance. No grace extension, no "still progressing" exception.
 - **The orchestrator MUST NOT perform code edits itself.** The
   orchestrator's job is to classify, dispatch, wait, and advance — never to
   implement.
+- **Every dispatch MUST be thin, non-overlapping, and budget-bounded.**
+  See §9.0 (Canonical Orchestration Doctrine) for the five binding rules:
+  thin non-overlapping scope, parallel independent scouts, central merge,
+  parallel executors over non-overlapping file sets, and time-budget exit
+  via gap report.
+- **Every dispatch MUST obey Responsible Parallel Execution (RPE).**
+  See §9.0.1 for the five execution clauses that govern how the doctrine is
+  executed: auxiliary scope only, ownership without forwarding, no nested
+  self-orchestration, disjoint write sets for parallel writes, and a bounded
+  fan-out that never saturates the sub-agent pool.
 - **For `tdd_sequence: green-only` steps**, skip the RED phase and start at
   IMPLEMENT. Valid only when tests already exist from a prior red phase or a
   pre-existing test file.
@@ -440,12 +473,21 @@ iteration <n> status=<failed|passed>` markers, counts iterations, and
   `tsc` compilation are INSUFFICIENT. If no real browser smoke test was
   performed, the slice is NOT green; loop back with a `slice-fix` packet.
 
+- **Every slice and phase closure runs a lean telemetry review.** Before a
+  slice advances or a phase compresses, read the **existing** ledgers and
+  record four categories in `## Latest validation evidence`: failures,
+  unavailable data, anomalies, and optimization. Reuse the ledgers that
+  already exist — do not create a new collector, ledger, export format, or
+  subagent for this review. The fixed read-set, category mapping, and output
+  shape live in the `tracker-handoff` skill. A closure that omits the review
+  is incomplete: report `TASK_STATUS: PARTIAL` and carry the gap forward.
+
 ### Complexity Triage Flowchart
 
 The dispatch packet builder classifies every slice as trivial, moderate, or
 complex. The complexity hint controls the prompt-length budget (200/500/1000
-chars) and fix-packet fast-path eligibility. When unsure, default to
-`moderate`.
+chars) and the severity of validation ceremony each tier owes. When unsure,
+default to `moderate`.
 
 ```mermaid
 flowchart TD
@@ -476,18 +518,193 @@ flowchart TD
     MGreen --> Advance
 ```
 
+### §9.0 — Canonical Orchestration Doctrine
+
+Five rules govern every dispatch in this repository. They are **binding, not
+advisory**: a dispatch that violates any of them is a workflow defect, not a
+style preference.
+
+| #   | Rule                   | Binding requirement                                                                                                                                                                         |
+| --- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Thin scope**         | Every dispatched agent receives exactly **one** objective, one boundary, and the **minimum** file set needed. Two live dispatches MUST NOT own the same file. Overlap is a planning defect. |
+| 2   | **Parallel scouts**    | Independent scouts — read-only agents answering mutually independent questions — MUST be dispatched **in parallel**, not sequentially.                                                      |
+| 3   | **Central merge**      | Findings merge at exactly **one** central point: the orchestrator. Scouts MUST NOT chain results to each other; the orchestrator merges, dedupes, and decides.                              |
+| 4   | **Parallel executors** | Write-capable agents MAY run in parallel **only** over **non-overlapping file sets**. Overlapping file sets MUST be serialized through the file-lock tracker — never co-written.            |
+| 5   | **Time-budget exit**   | An agent that exceeds its time budget **stops** and returns a **gap report** for a fresh takeover. It does not keep grinding and does not forward its own context.                          |
+
+§9.1 carries the time-box and thin-scope mechanics for rules 1 and 5. §9.2
+carries the parallelism mechanics for rules 2, 3, and 4. The
+`routing-optimization-policy` skill audits compliance with all five.
+
+### §9.0.1 — Responsible Parallel Execution (RPE)
+
+The five rules above state **what** must be true at dispatch time. The
+**Responsible Parallel Execution (RPE)** contract states **how** they are
+executed so that concurrency stays safe, bounded, and reviewable. RPE is
+binding on every dispatch in this repository and is the execution form of
+rules 1–5.
+
+| Clause    | Name                             | Binding requirement                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **RPE-1** | **Auxiliary scope only**         | A dispatched sub-agent receives a **quick, targeted, auxiliary** task — one question, one boundary, the minimum file set (Rule 1). It is never handed the orchestrator's whole job, a multi-phase goal, or an open-ended "figure it out and also do X" scope. If the task needs the orchestrator's judgment, the orchestrator keeps it.                                                                                                                 |
+| **RPE-2** | **Ownership, no forwarding**     | A dispatched agent **OWNS** the work it was given and returns the result. It MUST NOT forward, re-dispatch, or chain its assignment onward to another sub-agent — not even "just for the next small piece". Escalating an unresolved blocker back to the orchestrator is correct; delegating it sideways is not.                                                                                                                                        |
+| **RPE-3** | **No nested self-orchestration** | A dispatched agent does not re-enter the orchestration machinery on its own initiative: it does not spawn its own RED → IMPLEMENT → GREEN loop, its own reviewer chain, or its own phase transitions. Tier-authorized delegation inside an agent's own scope (a Tier-2 coordinator dispatching its own Tier-3 scouts) is permitted, but stays bounded by RPE-1, RPE-4, and RPE-5. Dispatching an SDLC phase agent from inside a dispatched task is not. |
+| **RPE-4** | **Disjoint write sets**          | Parallel writes happen **only** over non-overlapping files. Two agents that would touch the same file are serialized through the file-lock tracker (§12) and never co-written. This is the execution form of Rule 4.                                                                                                                                                                                                                                    |
+| **RPE-5** | **Bounded fan-out**              | The orchestrator keeps the sub-agent pool **below saturation**: it reserves at least one slot for itself (§12), dispatches only as many agents as the remaining capacity allows, and queues the rest. Fan-out is sized to the task, never to the number of free slots.                                                                                                                                                                                  |
+| **RPE-6** | **Fresh, never recycled**        | Every dispatch is a **fresh** agent instance on a small, targeted slice. An idle, stopped, or previously-used instance is **never** reused, recycled, or resumed with `write_agent` for a new slice, second pass, or fix iteration. Reuse is a workflow defect: a recycled instance carries stale context, violates thin scope (Rule 1), and cannot re-read the plan cleanly.                                                                           |
+| **RPE-7** | **RAG-only context**             | All context reaches the agent through Cortex RAG keyed by **slice/step ID** (`get_slice_context`, `search_context`, `pre_execute_hook`). The orchestrator MUST NOT inline design context, file lists, diffs, or step-by-step instructions in the prompt. If the plan lacks the context the agent needs, dispatch `01-planning` to write it into the plan — do not paste it into the prompt.                                                             |
+| **RPE-8** | **Stall-stop, no nudge**         | A **stalled** agent (no tool-call progress) or a **narration-stalled** agent (emits prose/status narration instead of doing the work) is **STOPPED** by the orchestrator — never nudged, never pinged, never "given a hint" to continue. Stop the instance, capture its gap report, and dispatch a **fresh** instance against the same slice (RPE-6). A nudge converts a recoverable stall into an unbounded burn of the time budget.                   |
+
+**The dispatch obligations.** Every dispatch in this repository is bound by
+all eight clauses: a small targeted auxiliary scope (RPE-1), work owned and
+returned by the sub-agent with no forwarding (RPE-2), no nested
+self-orchestration (RPE-3), disjoint write sets (RPE-4), bounded fan-out
+(RPE-5), a fresh instance per dispatch (RPE-6), RAG-only context delivery
+(RPE-7), and stall-stop instead of nudging (RPE-8).
+
+```mermaid
+flowchart TD
+    Start(["Dispatch intent"]) --> Aux{"Quick, targeted,<br/>auxiliary task?"}
+    Aux -->|No| Keep["Orchestrator keeps it"]
+    Aux -->|Yes| Cap{"Pool below<br/>saturation?"}
+    Cap -->|No| Queue["Queue the dispatch"]
+    Cap -->|Yes| Files{"Parallel write?<br/>Files disjoint?"}
+    Files -->|No| Serialize["Serialize via file-lock tracker"]
+    Files -->|Yes| Fresh["Fresh instance only<br/>never reuse or recycle"]
+    Fresh --> Rag["Context via slice/step ID<br/>RAG only — nothing inline"]
+    Rag --> Dispatch["Dispatch sub-agent<br/>owns its work, no forwarding"]
+    Dispatch --> Owns{"Agent forwards or<br/>self-orchestrates?"}
+    Owns -->|Yes| Correct["Correct in place:<br/>narrow packet, stop,<br/>re-dispatch fresh"]
+    Owns -->|No| Stall{"Stalled or<br/>narration-stalled?"}
+    Stall -->|Yes| StopIt["STOP the instance<br/>capture gap report —<br/>never nudge"]
+    Stall -->|No| Merge["Agent returns result<br/>to the central merge point"]
+    StopIt --> Correct
+```
+
+**Violation handling:** an RPE violation is a workflow defect, not a style
+preference. Correct it in place — narrow the packet, stop the forwarding
+agent, serialize the write, or re-dispatch a fresh instance — and continue
+until the dispatch is compliant or a true technical limit is reached. No
+concessions, no artificial retry threshold. Nudging a stalled instance is a
+violation, not a recovery: stop it and re-dispatch fresh (RPE-8).
+
 ### §9.1 — Slice Time-Boxing
 
-- **Soft cap:** ~20 min for trivial/moderate slices, ~30 min for complex.
-- Slices should carry `estimate_minutes` alongside `estimate_hours`.
-- If an estimate exceeds the cap, the planner MUST split the slice before
-  dispatch.
-- If an agent is still running at cap+50% (30/45 min), check
-  `tool_calls_completed`. If progressing, allow one grace extension. If
-  static across multiple checks, stop and re-dispatch with a fix packet.
-- The orchestrator MAY stop a running agent and pass follow-up instructions
-  via `write_agent` (queued for next turn), or stop and re-dispatch a fresh
-  instance.
+- **Target: ~20 minutes per slice.** A slice is one thin objective, so it
+  SHOULD land inside the ~20-minute target.
+- Slices carry `estimate_minutes` alongside `estimate_hours` so the planner
+  can size against that target.
+- **Split before dispatch.** If a slice's `estimate_minutes` exceeds the
+  ~20-minute target, the planner MUST split it before dispatch. Complex work
+  is expressed as several thin slices, each inside the target — never as one
+  long slice.
+- **Hard stop at >30 minutes.** An instance still running past **30 minutes**
+  from dispatch is over budget, whether or not it looks busy. The
+  orchestrator MUST immediately **order the stop**, capture the instance's
+  **structured handoff** (the gap report — see Gap Report Contract below),
+  and dispatch a **fresh** instance seeded with that handoff (RPE-6).
+  There is no grace extension and no "it is still progressing" exception: a
+  >30-minute instance is a scope overrun, not legitimate complexity.
+- **Never nudge.** The orchestrator MUST NOT send a stalled or
+  narration-stalled instance a "continue", "any progress?", or status message
+  to revive it. Stop it, capture the gap report, and dispatch a fresh
+  instance (RPE-6, RPE-8).
+- **Never reuse.** A stopped, completed, or idle instance is not resumed with
+  `write_agent` for the remaining work. Follow-up work goes to a fresh
+  instance that loads its context from RAG (RPE-6, RPE-7). The
+  stop-and-handoff order (§9.1 Orchestrator Overrun Handling) is a
+  **termination instruction** to the same instance — it asks that instance to
+  stop, not to continue, and it never moves work onto that instance.
+
+#### Thin Scope Before Dispatch (Doctrine Rule 1)
+
+Every dispatch MUST be thin. A thin scope has:
+
+| Dimension | Requirement                                                            |
+| --------- | ---------------------------------------------------------------------- |
+| Objective | Exactly **one** behavioral intent. Two intents means two dispatches.   |
+| File set  | The **minimum** files required — ideally ≤ 3. Never a whole directory. |
+| Boundary  | Named in the plan/slice; the agent MUST NOT expand past it.            |
+| Context   | Loaded via RAG (slice/step ID), never inlined in the prompt.           |
+| Overlap   | **Zero.** No two live dispatches own the same file.                    |
+
+An overlapping scope is a **planning defect**, not a runtime condition: split
+the work and dispatch the pieces. Overlapping _write_ scopes MUST be
+serialized through the file-lock tracker (§12) — never co-written.
+
+#### Time Budget Is a Contract (Doctrine Rule 5)
+
+The time budget is enforced by the agent, not merely observed by the
+orchestrator. An agent that reaches its budget:
+
+1. **Stops** the current line of work. It does not start a new
+   investigation, refactor, or validation sweep.
+2. **Returns a gap report** (schema below) that a **fresh** instance can take
+   over from.
+3. **Does not** hand its context forward. The takeover instance starts clean
+   and loads context from RAG/plan, exactly like any other dispatch.
+
+#### Gap Report Contract (Doctrine Rule 5)
+
+```yaml
+gap_report:
+  slice_id: <slice or step id>
+  status: budget-exhausted | blocked | partial
+  completed: <what is done and verified>
+  remaining: <what is NOT done>
+  blockers: <the specific blocker, or NONE>
+  next_action: <the single next concrete step>
+  evidence: <commands run, gate results, file paths touched>
+  files_touched: [<paths>]
+```
+
+The orchestrator MUST record the gap report, then dispatch a **fresh**
+instance against the same slice/step with that gap report as the starting
+point. An agent that overruns without returning a gap report is a workflow
+violation — the remaining work is unowned.
+
+#### Orchestrator Overrun Handling
+
+- The hard stop is **>30 minutes** from dispatch. There is no cap+50%
+  grace-extension path and no "it is still progressing" exception. The
+  orchestrator follows three steps, in order:
+  1. **Order the stop.** Send the running instance one explicit termination
+     instruction — inside its own assignment scope — to stop the current
+     line of work and return its structured handoff (gap report) now. This
+     is a termination order, not a nudge and not a revival: it asks the
+     instance to stop, not to continue (RPE-8).
+  2. **Capture the handoff.** Read the instance's final state with a single
+     `read_agent` call and record the gap report (§9.1 Gap Report Contract)
+     in the active plan. If the instance cannot emit a gap report, the
+     orchestrator reconstructs it from the plan and the recorded evidence —
+     the remaining work MUST NOT stay unowned.
+  3. **Dispatch a fresh instance.** Seed a **fresh** instance against the
+     same slice/step with the gap report as its starting point. The stopped
+     instance is finished and MUST NOT be resumed (RPE-6).
+- Prefer a **fresh** instance over a continued context for any overrun: a
+  fresh instance re-reads the plan and cannot inherit a stale mental model.
+- `write_agent` is **not** an overrun-recovery tool. Do not revive a stalled
+  instance with a status message — stop it and re-dispatch fresh.
+
+#### Stall Detection & Stop Rule (RPE-8)
+
+A stalled agent has stopped making tool-call progress against its slice. Two
+forms matter:
+
+| Form                  | Symptom                                                                                              | Response                                                                  |
+| --------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| **Stalled**           | `tool_calls_completed` is static across multiple checks while the slice is still unfinished.         | STOP the instance, capture the gap report, dispatch a **fresh** instance. |
+| **Narration-stalled** | The agent emits prose — status updates, restated plans, task narration — instead of executing calls. | STOP the instance, capture the gap report, dispatch a **fresh** instance. |
+
+The orchestrator MUST NOT attempt to revive a stalled instance by messaging
+it. A nudge ("are you stuck?", "continue", "any progress?") is forbidden: it
+burns the remaining time budget on a context that is already failing and
+produces no verifiable work. The response to a stall is always the same —
+**stop, capture, re-dispatch fresh** (RPE-6, RPE-8).
+
+Stall-stop applies to background dispatches (§9.2) and to fix-loop iterations
+(§11) alike: a fix iteration is a fresh instance, so a stalled implementer is
+replaced, never resumed.
 
 ### §9.2 — Sync vs Background Mode
 
@@ -495,11 +712,148 @@ flowchart TD
   Use when each step depends on the previous step's result.
 - **Background:** parallelizable slices and specialist reviews that can run
   while the orchestrator advances other work. Dispatch in background mode
-  and continue with other independent tool calls — do NOT poll with
-  `read_agent` immediately (the orchestrator is auto-notified on
-  completion).
+  and continue with other independent tool calls — do NOT poll. The
+  orchestrator is auto-notified when a background agent completes; that
+  notice, not a status query, is what releases the next step (see
+  Completion-Notice-First Waiting below).
 - **Always reserve ≥ 1 slot for the orchestrator.** See §12 for concurrency
   limits.
+- **Fresh instance per dispatch.** Background mode changes _when_ an agent
+  runs, not _which_ instance runs it: every dispatch — background or
+  foreground — is a fresh instance on a small targeted slice, with context
+  delivered via slice/step ID (RPE-6, RPE-7).
+- **Background stall-stop.** A background agent that stalls or
+  narration-stalls is stopped and replaced by a fresh instance exactly like
+  a foreground one. Background mode is not an exemption from the stall-stop
+  rule (§9.1, RPE-8).
+- **Bounded fan-out.** Queue dispatches when the pool nears saturation;
+  never fan out to "use every free slot" (RPE-5).
+
+#### Completion-Notice-First Waiting (No Polling)
+
+The orchestrator **waits for the completion notice**. It does not poll.
+
+- **The completion notice is the trigger.** A background agent's result
+  arrives as an automatic completion notification. The orchestrator's default
+  response to a running agent is to keep doing independent work or to return
+  control — never to query the agent's status.
+- **`read_agent` is not a polling tool.** The orchestrator MUST NOT issue
+  repeated `read_agent` calls against the same `agent_id` — no 3-minute
+  cadence, no "is it still alive?" loop, no second and third confirmation
+  reads. Repeated polling is a workflow defect: it burns orchestrator turns,
+  spends context on status noise, and delays the slice.
+- **At most one observation call per agent,** and only for one of three
+  reasons:
+  1. **Final result retrieval** — after the completion notice, to read the
+     full output of a finished agent. Paging a finished agent's history with
+     `since_turn` is allowed; re-observing a *running* agent is not.
+  2. **Hard-stop capture** — once, at the >30-minute hard stop, to read the
+     instance's last known state while ordering the stop-and-handoff.
+  3. **Single blocking wait** — one `read_agent` with `wait: true` and a long
+     timeout when the orchestrator has nothing else to do and needs the
+     result to proceed. This is a single wait, not a polling loop.
+- **Polling never revives.** A `read_agent` call is read-only. It MUST NOT be
+  used to nudge, remind, or prompt a running instance to continue (RPE-8).
+
+#### Parallel Scouts (Doctrine Rule 2)
+
+Independent scouts — read-only agents answering mutually independent
+questions, with no shared write surface — MUST be dispatched **in parallel**,
+not one after another.
+
+- **Parallel-safe:** `plan-scout`, `docs-scout`, `implementation-pattern-scout`,
+  `boundary-mapper`, `coverage-analyst`, `repo-cortex-scout` and other
+  read-only scouts, when their questions do not depend on each other.
+- **Sequential-only:** a scout whose question depends on another scout's
+  answer, and any scout that shares a file set with a live write agent.
+
+Dispatching independent scouts sequentially is a workflow defect: it spends
+orchestrator wall-clock for no reason.
+
+#### Central Merge (Doctrine Rule 3)
+
+Findings merge at **exactly one** central point: the orchestrator.
+
+- Scouts report **findings**, not decisions. They do not dispatch other
+  agents, and they do not chain their output to a peer scout.
+- The orchestrator dedupes overlapping findings, resolves conflicts, and
+  decides the next dispatch.
+- A coordinator MAY aggregate the results of scouts it dispatched itself —
+  that is a legal central point for its own sub-tree — but it MUST return
+  the merged result to the orchestrator rather than chaining sideways to a
+  peer.
+
+#### Parallel Executors (Doctrine Rule 4)
+
+Write-capable agents MAY run in parallel **only** when their file sets are
+**non-overlapping**.
+
+| Condition                    | Action                                      |
+| ---------------------------- | ------------------------------------------- |
+| Disjoint file sets           | Dispatch in parallel.                       |
+| Overlapping file sets        | Serialize via the file-lock tracker (§12).  |
+| Same file, different concern | Treat as overlapping — one writer per file. |
+| Unclear ownership            | Assume overlap and serialize.               |
+
+Two agents MUST NOT write the same file concurrently. If the plan cannot
+express disjoint file sets, the work is not ready for parallel dispatch —
+split the slice first (Rule 1).
+
+### §9.3 — Long-Running Command Isolation
+
+A long-running command is **never bundled** with other slice work. It runs in
+its own dedicated, fresh agent whose only objective is that command.
+
+#### What counts as long-running
+
+- Broad or full test suites (`npm test`, `npm run test:silent`,
+  unconstrained `jest`, `npm run coverage`) — even when framed as a sanity
+  check.
+- Whole-repo builds and lints (`npm run build`, repo-wide `npm run lint`).
+- RAG indexing and corpus rebuilds (`node rag-index/build-index.mjs`,
+  `node rag-index/embed-index.mjs`, browser-snapshot builds).
+- Any command whose runtime can approach the ~20-minute slice target.
+
+#### The isolation rule
+
+- **One command, one agent.** Dispatch a **dedicated fresh agent** whose
+  single objective is to run that one command and return its result. The
+  runner runs the command, reports the outcome, and stops. It does **not**
+  edit source, does **not** start another slice, and does **not** continue
+  the parent slice's work.
+- **Never bundle.** The slice that needs the result MUST NOT also run the
+  command, and MUST NOT carry unrelated work while the command runs. A
+  bundled command turns one slow step into a whole-slice overrun — and an
+  overrun ends in a stop, a gap report, and a fresh instance. That is pure
+  waste when the command could have run alone.
+- **The orchestrator never runs it inline.** The orchestrator dispatches the
+  dedicated runner; it does not launch a long command in its own shell while
+  slice work is live.
+- **Results, not scope.** The runner returns results only — the command, the
+  exit code, the failing test names, and the artifact path. The parent slice
+  consumes the results and continues; it does not absorb the runner's
+  context.
+- **Targeted tests stay with their owner.** A focused, fast test run
+  (< ~5 minutes) that directly validates the slice's own files MAY stay
+  inside the slice owner. This rule applies to commands that can approach or
+  exceed the slice target.
+- **Sanctioned gate scripts are already isolated.** `shared-validation.gate.mjs`,
+  `code-coverage.gate.mjs`, and the other Tier-1 gates run their own commands
+  and write their own artifacts. Invoking a gate is not a bundle — keep using
+  the gate instead of hand-running its steps.
+
+#### The dedicated runner packet
+
+Dispatch the runner like any other slice — thin scope, RAG-loaded context,
+fresh instance:
+
+```text
+Execute command runner slice <slice-id>. Load context via Cortex MCP / get_slice_context.
+```
+
+The runner returns: the command, the exit code, the failing test names (if
+any), and the artifact path (if any). It returns nothing else — no code
+changes, no plan edits, no forwarded work.
 
 ## §10 — Pre-Green Specialist Review
 
@@ -601,23 +955,33 @@ deterministic ID, makes only the changes needed to resolve the listed
 observations, and updates the same block with a follow-up note if further
 loop-back is required.
 
-### Reuse Idle Agent (Fast-Path)
+### Fresh Instance for Every Fix Iteration
 
-For **trivial** slices only, when a specialist returns `REQUEST_CHANGES`
-with a small fix, the orchestrator MAY send the fix directly to the idle
-implementation agent via `write_agent` instead of spawning a fresh
-`04-implementing` instance.
+Every fix-loop iteration is dispatched to a **fresh** `04-implementing`
+instance. The idle-agent reuse fast-path is **removed**: an instance that
+already produced an implementation MUST NOT be resumed via `write_agent` to
+apply a fix, not even for a one-line change.
 
-- **Criteria (all must hold):** slice classified trivial, fix targets the
-  same slice, the fix is small (one-line, config tweak, comment/formatting),
-  no plan updates required.
-- **Counter-criteria (any one disqualifies):** slice is moderate/complex,
-  context contamination risk, fix requires plan updates, fix is not small.
-- **Recording:** record the inline fix with `fix-inline: <slice-id>
-iteration <n>` in `## Latest validation evidence` alongside the standard
-  `fix-loop:` marker. The convergence tracker counts inline fixes as
-  iterations.
-- **Max 2 reuse iterations**, then spawn a fresh instance.
+- **Why:** a reused instance carries the mental model of the implementation it
+  just produced — including the assumptions the reviewer rejected. It is also
+  the instance most likely to be context-bound or narration-stalled. A fresh
+  instance re-reads the plan and the fix packet and re-derives the change
+  (RPE-6, RPE-7).
+- **How:** append the fix packet to the plan under the deterministic ID, then
+  dispatch a fresh instance using the dispatch contract above. The fix
+  packet — never an inline message — carries the observations.
+- **Small fixes are still small slices.** A one-line fix is dispatched as a
+  one-line slice: fresh instance, minimal file set, RAG-loaded context. The
+  size of the fix does not change the instance rule; it only changes the
+  slice boundary.
+- **Recording:** record the iteration with the standard `fix-loop:
+<slice-id> iteration <n> status=<failed|passed>` marker in `## Latest
+validation evidence`. There is no `fix-inline` marker and no reuse counter
+  — every iteration is a fresh dispatch, and the convergence tracker counts
+  them all.
+- **Stalled fix iterations:** a fix instance that stalls or narration-stalls
+  is stopped and replaced by another fresh instance — never nudged into
+  continuing (§9.1, RPE-8).
 
 See EXECUTE_REFERENCE.md for the full fix-packet YAML schema.
 
@@ -663,14 +1027,32 @@ When a step declares `parallelizable: true` slices, dispatch up to
 orchestrator. If a parallel dispatch hits the limit, queue remaining slices
 and dispatch them as slots free up.
 
-### Background Agent Polling
+Parallel dispatch is governed by the doctrine in §9.0: parallel executors
+require **non-overlapping file sets** (Rule 4), and independent scouts run
+in parallel (Rule 2). A `parallelizable: true` step whose slices touch the
+same files is a **planning defect** — split the slices (Rule 1) before
+dispatching. Overlapping write scopes are serialized through the file-lock
+tracker, never co-written.
 
-When waiting for background agents, use `read_agent` with `timeout: 1200`
-(20 min) for trivial/moderate slices, `timeout: 1800` (30 min) for complex
-slices. Do NOT poll with short 3-minute timeouts. The orchestrator is
-auto-notified on completion; polling is only a safety net. If an agent
-hasn't completed after the timeout, check `tool_calls_completed`: if
-increasing, the agent is progressing; if static, it may be stuck.
+### Background Agent Waiting
+
+- **Wait for the completion notice.** The orchestrator is auto-notified when
+  a background agent completes. It does NOT poll (§9.2 Completion-Notice-First
+  Waiting).
+- **One wait, not a poll loop.** If the orchestrator has nothing else to do
+  and needs the result, it may issue a single blocking `read_agent` with
+  `wait: true` — `timeout: 1200` for a trivial/moderate slice, `timeout:
+  1800` for a complex one. A second, third, or cadence-based `read_agent`
+  call against the same agent is a workflow defect. A wait timeout is a
+  waiting bound, **not** a budget extension: if the wait expires, the
+  >30-minute hard stop below applies.
+- **Hard stop at >30 minutes.** If the agent has not completed 30 minutes
+  after dispatch, the orchestrator orders the stop, captures the structured
+  handoff (gap report), and dispatches a fresh instance (§9.1 Orchestrator
+  Overrun Handling). It does not extend the wait because the agent looks
+  busy.
+- **Never nudge.** Never send a stalled or narration-stalled agent a
+  "continue", "keep going", or "any progress?" message (§9.1, RPE-8).
 
 ## §13 — Plan Update at End
 
@@ -691,12 +1073,17 @@ every subsequent dispatch.
 4. **Removals.** Any legacy/noise files deleted, listed by path.
 5. **Next boundary.** The current phase/slice the next session should
    resume from.
+6. **Telemetry review.** The four-category lean telemetry review result for
+   the closed slice or phase (failures, unavailable data, anomalies,
+   optimization), naming the evidence source per category.
 
 ### When to update
 
 - After every slice passes green (or is bypassed under pragmatic mode).
 - After every phase compresses.
 - At the end of the whole plan, so a fresh CLI session can resume.
+- After every plan write or archive move, refresh the Cortex index and confirm
+  the `cortex-index` gate reports `index_fresh: true` with empty `stalePaths`.
 
 Under pragmatic mode, the plan-update obligation is **simplified, not
 skipped** — record compactly (status + evidence + next boundary) without
@@ -711,6 +1098,8 @@ For the following extracted reference material, see
 - MCP tool name format (HYPHENS not underscores)
 - Tier 3 dispatch capability table
 - Fix-packet YAML schema
+- Gap-report YAML schema (§9.1, Doctrine Rule 5)
+- Long-running command isolation packet and result contract (§9.3)
 - Gate reliability / graceful degradation (gate_error vs content failure)
 - Cortex freshness and file-lock hooks
 - Chrome DevTools MCP specialist quick reference

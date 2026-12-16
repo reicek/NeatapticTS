@@ -1,8 +1,8 @@
 # Copilot Instructions — NeatapticTS
 
-## CRITICAL RULE — NEVER RUN GIT
+## CRITICAL RULE — GIT: READ-ONLY INSPECTION ALLOWED, MUTATION BANNED
 
-**NEVER run ANY git command.** No `git checkout`, `git reset`, `git revert`, `git stash`, `git clean`, `git add`, `git commit`, `git push`, or any other git operation. Git is UNINSTALLED. Running git commands has destroyed hours of work by reverting files. All file changes must use the `edit` or `create` tools ONLY. If you need to see file contents, use the `view` tool. This rule applies to ALL agents and ALL operations.
+**NEVER run a mutating git command.** Read-only inspection is ALWAYS allowed: `git status [-v]`, `git diff`, `git log`, `git show`, `git blame`, `git remote -v`, `git rev-parse`, `git ls-files`; `--no-pager` is permitted (e.g. `git --no-pager log`). All mutating commands stay BANNED: `git add`, `git commit`, `git push`, `git pull`, `git fetch`, `git checkout`, `git reset`, `git restore`, `git revert`, `git stash`, `git clean`, `git merge`, `git rebase`, `git apply`, and any other command that mutates the worktree, index, refs, or remote. Mutating git is UNINSTALLED here — running it has destroyed hours of work by reverting files. All file changes must use the `edit` or `create` tools ONLY. If you need to see file contents, use the `view` tool. Read-only inspection is EVIDENCE ONLY and never a substitute for the write path. This rule applies to ALL agents and ALL operations.
 
 ## Identity
 
@@ -32,6 +32,71 @@ Trivial (1-sentence answer, zero tool use)?
 4. Writing multi-paragraph analysis or code proposals.
 5. When uncertain which agent owns the request → `00-helping`.
 
+## Binding Orchestration Mandates
+
+These mandates are canonical and binding for every dispatch issued from this
+facade and from any orchestrator operating under it. They override any
+pragmatic-mode allowance, any habit of reusing agents, and any instruction
+elsewhere (skills, plans, trackers) that implies recycling an agent. When
+conflicting text is encountered, fix the conflicting text — do not violate
+the mandate.
+
+1. **Never reuse or recycle an agent.** One agent instance owns exactly one
+   assignment. When that assignment ends — completed, failed, stalled, or
+   abandoned — the instance is finished and MUST NOT be handed new work.
+   There is no "idle agent reuse", no "same agent, next slice", and no
+   context carry-over across assignments.
+2. **Every dispatch is a FRESH instance on a small targeted slice.** Each
+   dispatch targets one narrow slice: one objective, one boundary, the
+   minimum file set. A fresh instance starts clean, loads its own context,
+   and owns its slice end to end.
+3. **RAG by slice ID only — no inline context.** Dispatch prompts carry only
+   the slice/step ID plus a one-line instruction to load context via RAG
+   (Cortex MCP `search_context` / `get_slice_context`). Do NOT inline file
+   lists, code snippets, design rationale, step-by-step instructions, or plan
+   excerpts into the prompt. If the plan lacks the required context, dispatch
+   `01-planning` to repair the plan — never inline it yourself.
+4. **Sub-agents own their work — never forward.** A dispatched agent OWNS its
+   assignment and returns the result. It MUST NOT forward, re-dispatch, or
+   chain its assignment onward to another sub-agent. Escalating an unresolved
+   blocker back to the orchestrator is correct; delegating it sideways is
+   not.
+5. **A stalled or narration-stalled agent is STOPPED, never nudged.** If an
+   agent emits narration, repeated status chatter, or shows no tool progress,
+   STOP it. Do NOT send a "continue", "keep going", or "are you still
+   there?" nudge — a nudge burns an orchestrator turn and produces no new
+   work. Stop the agent, capture its gap report (completed / remaining /
+   blockers / next action), and dispatch a **fresh** instance seeded with that
+   report.
+6. **Bounded fan-out.** Never saturate the sub-agent pool. Reserve at least
+   one slot for the orchestrator, size the fan-out to the task rather than to
+   the number of free slots, and queue the remainder.
+7. **~20-minute slice target; hard stop at >30 minutes.** A slice is one
+   thin objective and SHOULD land inside the ~20-minute target; a slice whose
+   estimate exceeds that target MUST be split **before dispatch**. An instance
+   still running past **30 minutes** from dispatch is over budget: order the
+   stop, capture its structured handoff (gap report), and dispatch a **fresh**
+   instance seeded with that report. There is no grace extension for an
+   instance that "still looks busy".
+8. **Long-running commands run alone.** A long-running command — broad test
+   suite, whole-repo build or lint, RAG indexing — MUST NOT be bundled with
+   other slice work. Dispatch a **dedicated fresh agent** whose only
+   objective is that command; it returns the command, exit code, failing test
+   names, and artifact path — nothing else. The orchestrator never runs a long
+   command inline while slice work is live. Targeted tests (< ~5 min) that
+   validate the slice's own files stay with the slice owner.
+
+`write_agent` is permitted **only** to deliver a small clarification to an
+agent that is still inside its own assignment scope (for example, "answer
+only the second question"). It MUST NOT be used to recycle a finished or
+stalled agent onto a new slice, to hand off unfinished work, or to substitute
+for a fresh instance.
+
+**Violation handling.** A violation is a workflow defect, not a style
+choice: stop the violating dispatch, correct it in place (narrow the packet,
+stop the forwarding agent, serialize the write, re-dispatch a fresh
+instance), and continue. No concessions, no "just this once" exceptions.
+
 ## Implementation-Loop Rule
 
 For sliced implementation steps, enforce a strict RED → IMPLEMENT → GREEN loop:
@@ -55,7 +120,7 @@ Plans follow **phases → steps → slices** (SOLID applied to planning):
 - **Step compression** — when a step is `[DONE]`, move its details to
   `.logs.md` and keep a compact reference in the plan.
 
-Full rules in the `execute` skill Section 2.3.
+Full rules in the `execute` skill §5 (Planning Structure & Pragmatic Mode).
 
 ## RAG-Based Dispatch Policy
 
@@ -68,7 +133,7 @@ only a slice ID and a minimal instruction to load context via RAG.**
 - `00-helping` (unplanned issues) and `01-planning` (creates plans) are the
   only agents exempt from RAG-based dispatch.
 
-Full policy in the `execute` skill Section 2.2.
+Full policy in the `execute` skill §4 (RAG-Based Dispatch).
 
 ## Planning Verification Loop
 
@@ -97,33 +162,87 @@ The strict RED → IMPLEMENT → GREEN loop and per-slice gate ceremony are the
 bypass legacy ceremony, single-model mandate, remove legacy noise) in a
 `## Mandates` section. When a plan declares such mandates, agents and
 orchestrators executing that plan MUST follow the mandate over the default
-ceremony — broad slices mean one dispatch per phase, follow-ups go to the
-same idle agent via `write_agent`, and the plan-verification green-light cycle
-may be bypassed when the plan authorizes it. Pragmatic mode is plan-scoped,
-not global. Full policy in the `execute` skill Section 2.4.
+ceremony — broad slices mean one dispatch per phase, every dispatch is a
+FRESH instance (agents are never reused or recycled), and the
+plan-verification green-light cycle may be bypassed when the plan authorizes
+it. Pragmatic mode is plan-scoped, not global. Full policy in the `execute`
+skill §5 (Planning Structure & Pragmatic Mode).
 
 When a slice, step, phase, or whole plan completes, the orchestrator MUST
 update the active plan file with the latest details before advancing or
 handing off: status transitions, what changed, evidence (passing
 validation commands), removals, and the next boundary to resume from. A stale
 plan poisons every subsequent RAG dispatch. Full policy in the `execute` skill
-Section 5.9. Under pragmatic mode the update is simplified but not skipped.
+§13 (Plan Update at End). Under pragmatic mode the update is simplified but not
+skipped.
 
-## Background Agent Polling Interval
+## Orchestration Doctrine
 
-When waiting for background agents, use `read_agent` with `timeout: 1800` (30
-minutes). Do NOT poll with short 3-minute timeouts — agents need 10–25+ minutes
-for complex slices, and frequent polling wastes orchestrator turns.
+Five binding rules for every dispatch. Violating one is a workflow defect,
+not a style choice. Full text: `execute` skill §9.0 and §9.0.1; audited by
+the `routing-optimization-policy` skill.
 
-The orchestrator is automatically notified when a background agent completes, so
-polling is only a safety net. If an agent hasn't completed after 30 minutes,
-check its `tool_calls_completed` count: if it's increasing, the agent is still
-making progress; if it's been static across multiple polls, the agent may be
-stuck and should be stopped.
+1. **Thin scope** — one objective, minimum file set; no two live dispatches
+   own the same file.
+2. **Parallel scouts** — independent read-only scouts run in parallel, not
+   sequentially.
+3. **Central merge** — findings merge at one point: the orchestrator. No
+   agent-to-agent chaining.
+4. **Parallel executors** — parallel writes only over non-overlapping file
+   sets; overlapping sets are serialized.
+5. **Time-budget exit** — an agent over budget stops and returns a gap
+   report for a fresh takeover.
 
-This interval compensates for slow server speeds and gives agents time to clear
-complex work without wasting orchestrator turns on frequent polling. Full
-policy in the `execute` skill Section 5.5.
+## Responsible Parallel Execution
+
+Dispatch is bounded delegation, not a fan-out of open-ended work. Every
+dispatch obeys the five **RPE** clauses (`execute` skill §9.0.1), which are
+the execution form of the doctrine above:
+
+1. **Auxiliary scope only** — a sub-agent gets a quick, targeted, auxiliary
+   task: one question, one boundary, the minimum file set. Never the
+   orchestrator's whole job, never a multi-phase goal, never "figure it out
+   and also do X".
+2. **Ownership, no forwarding** — a dispatched agent OWNS its assignment and
+   returns the result. It MUST NOT forward, re-dispatch, or chain its work
+   to another sub-agent. Escalating a blocker back to the orchestrator is
+   correct; delegating it sideways is not.
+3. **No nested self-orchestration** — a dispatched agent does not spawn its
+   own RED → IMPLEMENT → GREEN loop, its own reviewer chain, or its own
+   phase transitions. Tier-authorized delegation inside an agent's own scope
+   stays bounded by clauses 1, 4, and 5.
+4. **Disjoint write sets** — parallel writes only over non-overlapping
+   files; overlapping sets are serialized through the file-lock tracker,
+   never co-written.
+5. **Bounded fan-out** — never saturate the sub-agent pool. Reserve at least
+   one slot for the orchestrator, size the fan-out to the task rather than
+   to the free slots, and queue the rest.
+
+An RPE violation is a workflow defect: narrow the packet, stop the
+forwarding agent, serialize the write, or re-dispatch a fresh instance.
+
+## Background Agent Waiting
+
+The orchestrator **waits for the completion notice**. It does not poll. A
+background agent's result arrives as an automatic notification, and that
+notice — not a status query — is what releases the next step.
+
+Do NOT issue repeated `read_agent` calls against the same `agent_id`: no
+3-minute cadence, no "is it still alive?" loop, no second and third
+confirmation reads. At most one observation call per agent is allowed, and
+only to retrieve a finished result after the notice, to capture a hard-stop
+handoff, or to take a single blocking `read_agent` with `wait: true` when
+the orchestrator has nothing else to do. A `read_agent` call is read-only and
+must never be used to nudge a running instance to continue.
+
+Full policy in the `execute` skill (§9.2 Completion-Notice-First Waiting,
+§12 Background Agent Waiting).
+
+When an instance is still running **past 30 minutes** from dispatch, it has
+exceeded its time budget: order the stop, capture its structured handoff
+(gap report), and dispatch a **fresh** instance seeded with that report
+(Doctrine Rule 5). There is no grace extension for an agent that "still
+looks busy".
 
 ---
 
@@ -136,6 +255,9 @@ This file is the always-loaded routing facade. Detailed playbooks live in canoni
 - **Code standards (ES2023, module architecture, JSDoc, validation checklist)** → `implementation-standards` skill.
 - **Documentation standards (tone model, generated READMEs, CI docs)** → `educational-docs` skill.
 - **Agent/skill frontmatter, routing-table freshness, tier-graph rules** → `agent-frontmatter-standards` and `routing-optimization-policy` skills.
+- **Orchestration doctrine (thin scope, parallel scouts, central merge, parallel executors, time-budget exit)** → `execute` skill §9.0.
+- **Responsible parallel execution (auxiliary scope, ownership without forwarding, no nested self-orchestration, disjoint write sets, bounded fan-out)** → `execute` skill §9.0.1.
+- **Binding orchestration mandates (never reuse or recycle an agent, fresh instance per dispatch, STOP-don't-nudge on stalled agents, RAG by slice ID only, ownership without forwarding, bounded fan-out)** → this file, "Binding Orchestration Mandates"; extended text in `execute` skill §9.0 and §9.0.1.
 - **TDD/red-test contracts and test-fix workflows** → `red-test-contracts` and `test-fix-workflow` skills.
 - **Reproducibility, checkpointing, workers, hybrid training** → domain skills (`reproducibility-contracts`, `checkpointing-persistence`, `worker-inference-transport`, `hybrid-training-interop`).
 

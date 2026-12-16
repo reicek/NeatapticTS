@@ -36,6 +36,7 @@ import {
   summarizeIssues,
   writeReport,
 } from '../customization-utils.mjs';
+import { buildSanitizedEnv } from '../mcp-env.mjs';
 
 /**
  * MCP protocol version negotiated during the JSON-RPC 2.0 `initialize` handshake
@@ -325,6 +326,12 @@ function resolveSpawnTarget(requestedExecutable, requestedArgv) {
  * The executable is spawned directly via `child_process.spawn` with `shell: false`.
  * Shell metacharacters in the command string are rejected before any process is started.
  *
+ * The child is handed the SHARED sanitized environment built by
+ * {@link buildSanitizedEnv}: every `TURSO_*` entry is removed whatever its
+ * case, and every other variable the child may need is kept. Without it the
+ * ambient family would be inherited by implication, because a spawn with no
+ * `env` key inherits the parent environment wholesale.
+ *
  * @param {string} commandString - Exact command string from the active step packet.
  * @param {{ maxOutputBytes?: number }} [options] - Optional output capture limits.
  * @returns {Promise<{ command: string, executable: string, argv: string[], exitCode: number, stdout: string, stderr: string, durationMs: number, truncated: { stdout: boolean, stderr: boolean } }>} Process result.
@@ -347,6 +354,7 @@ export async function runShellFreeCommand(commandString, options = {}) {
       cwd: MCP_REPO_ROOT,
       stdio: ['ignore', 'pipe', 'pipe'],
       shell: false,
+      env: buildSanitizedEnv(),
     });
 
     let stdout = '';

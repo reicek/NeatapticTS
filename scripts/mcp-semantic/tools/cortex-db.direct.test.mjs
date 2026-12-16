@@ -8,6 +8,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { jest } from '@jest/globals';
 import { createClient } from '@libsql/client';
 import {
   CORTEX_FIX_HINT,
@@ -24,11 +26,23 @@ import {
   setTursoClient,
   toAbsoluteRepoPath,
 } from './cortex-db.mjs';
-import { defaultDatabasePath } from '../../../rag-index/init-schema.mjs';
+import {
+  defaultDatabasePath,
+  repoRoot,
+} from '../../../rag-index/init-schema.mjs';
 
 const REPO_ROOT = path.resolve();
 const CREATED_URLS = new Set();
 const TEMP_DIRS = [];
+
+/**
+ * Default embedded-replica sync interval in seconds.
+ *
+ * Mirrors the module-private default of `cortex-db.mjs`, which the
+ * non-numeric `syncInterval` fallback resolves to. It is restated here as a
+ * named constant so the assertion below never carries a bare magic number.
+ */
+const EXPECTED_DEFAULT_SYNC_INTERVAL_SECONDS = 60;
 
 function trackTempDir() {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cortex-db-direct-'));
@@ -336,5 +350,205 @@ describe('cortex-db.mjs direct import coverage', () => {
 
   it('sanitizes an FTS query by delegating to the tokenizer', () => {
     expect(sanitizeFtsQuery('hello world')).toContain('hello');
+  });
+
+  it('attaches the replica settings only on an explicit sync request', async () => {
+    // Arrange — capture the client configuration instead of opening a real
+    // embedded replica, and pin the ambient environment of the call.
+    const createdConfigs = [];
+    const fakeClient = {
+      close: async () => {},
+      execute: async () => ({}),
+    };
+    const tempDir = trackTempDir();
+    const requestedTarget = path.join(tempDir, 'requested-sync.sqlite');
+    const ambientTarget = path.join(tempDir, 'ambient-sync.sqlite');
+    const originalDatabaseUrl = process.env.TURSO_DATABASE_URL;
+    const originalAuthToken = process.env.TURSO_AUTH_TOKEN;
+    const originalSyncUrl = process.env.TURSO_SYNC_URL;
+    const originalSyncInterval = process.env.TURSO_SYNC_INTERVAL;
+
+    // The module registry must be reset BEFORE the mock is registered:
+    // `jest.resetModules()` also clears the module-mock registry.
+    jest.resetModules();
+    jest.unstable_mockModule('@libsql/client', () => ({
+      createClient: (config) => {
+        createdConfigs.push(config);
+        return fakeClient;
+      },
+    }));
+
+    try {
+      const { getTursoClient: getStubbedTursoClient } =
+        await import('./cortex-db.mjs');
+
+      delete process.env.TURSO_DATABASE_URL;
+      delete process.env.TURSO_AUTH_TOKEN;
+      delete process.env.TURSO_SYNC_INTERVAL;
+      process.env.TURSO_SYNC_URL = 'libsql://ambient-sync.example';
+
+      // Act — an explicit request attaches the replica settings ...
+      await getStubbedTursoClient(requestedTarget, {
+        syncUrl: 'libsql://requested-sync.example',
+        syncInterval: 30,
+      });
+      // Act — an explicit path NEVER inherits the ambient sync URL.
+      await getStubbedTursoClient(ambientTarget);
+
+      // Assert
+      expect(createdConfigs[0].syncUrl).toBe('libsql://requested-sync.example');
+      expect(createdConfigs[0].syncInterval).toBe(30);
+      expect(createdConfigs[1].syncUrl).toBeUndefined();
+    } finally {
+      if (originalDatabaseUrl === undefined) {
+        delete process.env.TURSO_DATABASE_URL;
+      } else {
+        process.env.TURSO_DATABASE_URL = originalDatabaseUrl;
+      }
+      if (originalAuthToken === undefined) {
+        delete process.env.TURSO_AUTH_TOKEN;
+      } else {
+        process.env.TURSO_AUTH_TOKEN = originalAuthToken;
+      }
+      if (originalSyncUrl === undefined) {
+        delete process.env.TURSO_SYNC_URL;
+      } else {
+        process.env.TURSO_SYNC_URL = originalSyncUrl;
+      }
+      if (originalSyncInterval === undefined) {
+        delete process.env.TURSO_SYNC_INTERVAL;
+      } else {
+        process.env.TURSO_SYNC_INTERVAL = originalSyncInterval;
+      }
+      // Drop the mock and the stubbed module instance again.
+      jest.resetModules();
+    }
+  });
+
+  it('returns a file: URL that already carries an authority verbatim', () => {
+    // An authority-carrying `file:` URL already names an absolute target, so
+    // the resolver must pass it through instead of re-anchoring it.
+    const authorityUrl = 'file:///C:/abs/x.sqlite';
+    const resolved = resolveDatabasePath(authorityUrl);
+    expect(resolved).toBe(authorityUrl);
+    expect(resolved.startsWith('file:')).toBe(true);
+  });
+
+  it('returns a file: URL with an empty local path verbatim', () => {
+    const emptyLocalPathUrl = 'file:';
+    const resolved = resolveDatabasePath(emptyLocalPathUrl);
+    expect(resolved).toBe(emptyLocalPathUrl);
+  });
+
+  it('returns the file: form of the in-memory marker verbatim', () => {
+    const memoryUrl = 'file::memory:';
+    const resolved = resolveDatabasePath(memoryUrl);
+    expect(resolved).toBe(memoryUrl);
+  });
+
+  it('returns a file: URL with an absolute POSIX local path verbatim', () => {
+    const absolutePosixUrl = 'file:/abs/path.sqlite';
+    const resolved = resolveDatabasePath(absolutePosixUrl);
+    expect(resolved).toBe(absolutePosixUrl);
+  });
+
+  it('returns a file: URL with an absolute Windows drive path verbatim', () => {
+    const windowsDriveUrl = 'file:C:\\abs\\path.sqlite';
+    const resolved = resolveDatabasePath(windowsDriveUrl);
+    expect(resolved).toBe(windowsDriveUrl);
+  });
+
+  it('anchors a relative file: URL to the repository root independently of the CWD', () => {
+    const relativeUrl = 'file:./rag-index/data/turso-replica.sqlite';
+    const expectedRepoPath = path.join(
+      repoRoot,
+      'rag-index',
+      'data',
+      'turso-replica.sqlite',
+    );
+    const originalCwd = process.cwd();
+    const detachedCwd = trackTempDir();
+
+    try {
+      // Detach the CWD from the repository root so that a CWD-anchored
+      // resolution would produce a DIFFERENT target.
+      process.chdir(detachedCwd);
+      const resolved = resolveDatabasePath(relativeUrl);
+      expect(resolved.startsWith('file:')).toBe(true);
+      expect(fileURLToPath(resolved)).toBe(expectedRepoPath);
+    } finally {
+      process.chdir(originalCwd);
+    }
+  });
+
+  it('falls back to the default sync interval for a non-numeric value', async () => {
+    // Arrange — capture the client configuration instead of opening a real
+    // embedded replica, and pin the ambient environment of the call.
+    const createdConfigs = [];
+    const fakeClient = {
+      close: async () => {},
+      execute: async () => ({}),
+    };
+    const tempDir = trackTempDir();
+    const requestedTarget = path.join(tempDir, 'non-numeric-interval.sqlite');
+    const originalDatabaseUrl = process.env.TURSO_DATABASE_URL;
+    const originalAuthToken = process.env.TURSO_AUTH_TOKEN;
+    const originalSyncUrl = process.env.TURSO_SYNC_URL;
+    const originalSyncInterval = process.env.TURSO_SYNC_INTERVAL;
+
+    // The module registry must be reset BEFORE the mock is registered:
+    // `jest.resetModules()` also clears the module-mock registry.
+    jest.resetModules();
+    jest.unstable_mockModule('@libsql/client', () => ({
+      createClient: (config) => {
+        createdConfigs.push(config);
+        return fakeClient;
+      },
+    }));
+
+    try {
+      const { getTursoClient: getStubbedTursoClient } =
+        await import('./cortex-db.mjs');
+
+      delete process.env.TURSO_DATABASE_URL;
+      delete process.env.TURSO_AUTH_TOKEN;
+      delete process.env.TURSO_SYNC_URL;
+      delete process.env.TURSO_SYNC_INTERVAL;
+
+      // Act — a NON-NUMERIC interval falls back to the default instead of
+      // propagating `NaN` into the native layer.
+      await getStubbedTursoClient(requestedTarget, {
+        syncUrl: 'libsql://non-numeric-interval.example',
+        syncInterval: 'abc',
+      });
+
+      // Assert
+      expect(createdConfigs[0].syncInterval).toBe(
+        EXPECTED_DEFAULT_SYNC_INTERVAL_SECONDS,
+      );
+    } finally {
+      if (originalDatabaseUrl === undefined) {
+        delete process.env.TURSO_DATABASE_URL;
+      } else {
+        process.env.TURSO_DATABASE_URL = originalDatabaseUrl;
+      }
+      if (originalAuthToken === undefined) {
+        delete process.env.TURSO_AUTH_TOKEN;
+      } else {
+        process.env.TURSO_AUTH_TOKEN = originalAuthToken;
+      }
+      if (originalSyncUrl === undefined) {
+        delete process.env.TURSO_SYNC_URL;
+      } else {
+        process.env.TURSO_SYNC_URL = originalSyncUrl;
+      }
+      if (originalSyncInterval === undefined) {
+        delete process.env.TURSO_SYNC_INTERVAL;
+      } else {
+        process.env.TURSO_SYNC_INTERVAL = originalSyncInterval;
+      }
+      // Drop the mock and the stubbed module instance again.
+      jest.resetModules();
+    }
   });
 });

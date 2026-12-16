@@ -11,16 +11,40 @@
  * Pure dependency injection is used: only the `searchContextFn` seam is mocked;
  * filesystem reads are exercised through ephemeral test fixtures so the test
  * exercises the same parsing path as production.
+ *
+ * The RED contract of the duration-base lane (R11) lives in this file too: the
+ * producer writes the transient dispatch record of a slice on EVERY heartbeat
+ * of that slice, and the two cases at the top of this file state that the
+ * FIRST monotonic base of a slice identity survives every producer heartbeat
+ * while the heartbeat's live currency signals keep being refreshed. The RED
+ * cases are placed BEFORE the green guards so the red signal reads on its own.
+ *
+ * The RED contract of the explicit corpus path (R12) lives here too: the
+ * producer hands the corpus search an options object, and the two cases below
+ * state that EVERY corpus search - the primary query AND the reserved
+ * test-file query - carries an explicit, non-empty `databasePath` that names
+ * the repository's local index and is NEVER the ambient
+ * `libsql://your-db.turso.io` placeholder. The R12 RED cases sit ABOVE EVERY
+ * green block of this suite - INCLUDING the R11 duration-base block, whose own
+ * contract turned green with the R11 fix - so the R12 red signal is the FIRST
+ * signal the run prints and reads on its own.
  */
 
-import { writeFile, unlink } from 'node:fs/promises';
+import { appendFile, mkdtemp, rm, writeFile, unlink } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { createWorkflowTools } from './neataptic-workflow-mcp.mjs';
+import {
+  createWorkflowTools,
+  derivePlanId,
+  produceSliceDispatch,
+} from './neataptic-workflow-mcp.mjs';
 import {
   deriveLogsPath,
   findArchivedSliceDescriptor,
 } from './slice-context-archive.mjs';
+import { readDispatchRecord } from '../../telemetry/telemetry-contract.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,6 +110,404 @@ async function removeTempPlan(planPath) {
     }
   }
 }
+
+/**
+ * The RED contract of the explicit corpus path (R12).
+ *
+ * The producer hands the corpus search an options object. Today that object
+ * carries NO `databasePath`, so the ambient `TURSO_DATABASE_URL` placeholder
+ * `libsql://your-db.turso.io` selects the corpus, the libsql client throws,
+ * and the producer's `catch` reports the reason token `corpus_search_failed`
+ * with an empty `chunks` array and a `null` token count.
+ *
+ * The two cases below are the contract of the fix: EVERY corpus search the
+ * producer issues carries an explicit, non-empty `databasePath` (RED-1) that
+ * names the repository's local index and is NEVER the ambient placeholder
+ * (RED-2).
+ */
+describe('neataptic-workflow-mcp corpus search explicit databasePath RED contract', () => {
+  /** The repository-anchored corpus index every corpus search must target. */
+  const LOCAL_INDEX_PATH = path
+    .resolve(REPO_ROOT, 'rag-index', 'data', 'turso-replica.sqlite')
+    .replace(/\\/g, '/');
+
+  /** The ambient Turso placeholder that must never select the corpus. */
+  const AMBIENT_PLACEHOLDER = 'libsql://your-db.turso.io';
+
+  /** The slice identity the temporary plan declares. */
+  const RED_SLICE_ID = 'TR-S7-corpus-red-fixture';
+
+  /** The temporary root of this lane's fixtures. */
+  let fixtureRoot = '';
+
+  /** The temporary directory the dispatch records are written to. */
+  let dispatchDirectory = '';
+
+  /** The temporary observation log the dispatch sequence number is counted from. */
+  let observationLogPath = '';
+
+  beforeEach(async () => {
+    fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'neataptic-corpus-path-'));
+    dispatchDirectory = path.join(fixtureRoot, 'dispatch');
+    observationLogPath = path.join(fixtureRoot, 'tool-executions.jsonl');
+    await writeFile(observationLogPath, '', 'utf8');
+  });
+
+  afterEach(async () => {
+    await rm(fixtureRoot, { recursive: true, force: true });
+  });
+
+  /**
+   * Build a stub attribution probe reader so the dispatch measurement of this
+   * lane never spawns the live probe.
+   *
+   * @returns {Function} The injectable probe reader.
+   */
+  function stubProbeReader() {
+    return async () => ({
+      schema_version: 1,
+      report: 'attribution-sources',
+      signals: [
+        {
+          signal: 'context_tokens_delivered',
+          verdict: 'demonstrated',
+          owner: 'the workflow MCP (get_slice_context)',
+          measures:
+            'context tokens DELIVERED to the slice, not model consumption',
+          summary: 'the RED lane stubs the probe verdict',
+        },
+      ],
+    });
+  }
+
+  /**
+   * Normalize a captured corpus database target to a repository-anchored
+   * filesystem path, mirroring the producer's own target resolution: a `file:`
+   * URL becomes a filesystem path, a relative path is anchored at the
+   * repository root, a Windows drive letter is an absolute path, and any other
+   * URL scheme is NOT a local target.
+   *
+   * @param {unknown} value - The captured `databasePath` value.
+   * @returns {string | null} The normalized absolute path, or null when the
+   *   value does not name a local filesystem target.
+   */
+  function normalizeCapturedTarget(value) {
+    if (typeof value !== 'string' || value.trim() === '') {
+      return null;
+    }
+
+    const trimmed = value.trim();
+    const isWindowsAbsolute = /^[A-Za-z]:[\\/]/u.test(trimmed);
+    const hasUrlScheme =
+      !isWindowsAbsolute && /^[A-Za-z][A-Za-z0-9+.-]*:/u.test(trimmed);
+
+    if (hasUrlScheme) {
+      if (!trimmed.startsWith('file:')) {
+        return null;
+      }
+      const localPath = trimmed.slice('file:'.length);
+      if (localPath.startsWith('//')) {
+        try {
+          return path.resolve(fileURLToPath(trimmed)).replace(/\\/g, '/');
+        } catch {
+          return null;
+        }
+      }
+      return path.resolve(REPO_ROOT, localPath).replace(/\\/g, '/');
+    }
+
+    return path.resolve(REPO_ROOT, trimmed).replace(/\\/g, '/');
+  }
+
+  /**
+   * Write the temporary plan that declares a TDD slice whose boundary owns a
+   * `.test.ts` file, so the producer issues BOTH the primary corpus query and
+   * the reserved test-file corpus query.
+   *
+   * @returns {Promise<string>} Repo-relative path of the temp plan.
+   */
+  async function writeCorpusRoutePlan() {
+    return await writeTempPlan(`
+# Test Plan
+
+## Implementation phases
+
+### Phase 1 — Corpus route [WIP]
+
+#### Step 01: Corpus route RED [WIP]
+
+\`\`\`yaml
+phase: 1
+step: 1
+status: '[WIP]'
+title: 'Corpus route RED'
+goal: 'implementing'
+tdd_sequence: red-green
+mode: fresh-session
+skills:
+  - execute
+validation:
+  - npm run jest:mjs -- --runTestsByPath scripts/agent-customization/mcp/neataptic-workflow-mcp.direct.test.mjs
+files_to_change:
+  - scripts/agent-customization/mcp/neataptic-workflow-mcp.mjs
+slices:
+  - slice_id: TR-S7-corpus-red-fixture
+    title: 'Corpus route RED fixture slice'
+    status: '[WIP]'
+    goal: 'implementing'
+    files_to_change:
+      - scripts/agent-customization/mcp/neataptic-workflow-mcp.direct.test.mjs
+      - scripts/agent-customization/mcp/corpus-route.fixture.test.ts
+    acceptance_criteria:
+      - id: AC-CORPUS-RED
+        text: 'Every corpus search carries an explicit local database path'
+\`\`\`
+
+## Validation gates
+
+- none
+`);
+  }
+
+  /**
+   * Run `get_slice_context` against the temporary plan with a capturing
+   * `searchContextFn` and return every options object the producer handed to
+   * the corpus search.
+   *
+   * @returns {Promise<Array<Record<string, unknown>>>} The captured options.
+   */
+  async function captureCorpusSearchOptions() {
+    const planPath = await writeCorpusRoutePlan();
+    /** @type {Array<Record<string, unknown>>} */
+    const capturedOptions = [];
+
+    try {
+      const tools = createWorkflowTools({
+        planPath,
+        searchContextFn: async (options) => {
+          capturedOptions.push(options);
+          return {
+            dense_state: 'cold',
+            results: [],
+          };
+        },
+        attributionProbeReader: stubProbeReader(),
+        dispatchRecordDirectory: dispatchDirectory,
+        observationLogPath,
+      });
+      const tool = tools.find((entry) => entry.name === 'get_slice_context');
+
+      await tool.handler({
+        slice_id: RED_SLICE_ID,
+        plan_path: planPath,
+      });
+
+      return capturedOptions;
+    } finally {
+      await removeTempPlan(planPath);
+    }
+  }
+
+  /**
+   * RED-1: EVERY corpus search the producer issues carries an explicit,
+   * non-empty `databasePath` - the primary query AND the reserved test-file
+   * query - so the corpus target never depends on the ambient environment.
+   */
+  it('hands every corpus search an explicit non-empty databasePath', async () => {
+    const capturedOptions = await captureCorpusSearchOptions();
+
+    expect(capturedOptions.length).toBeGreaterThan(0);
+    expect(capturedOptions.map((options) => options.databasePath)).toEqual(
+      capturedOptions.map(() => expect.any(String)),
+    );
+    expect(
+      capturedOptions
+        .map((options) => options.databasePath)
+        .filter((value) => typeof value === 'string' && value.trim() === ''),
+    ).toEqual([]);
+  });
+
+  /**
+   * RED-2: the explicit path names the repository's LOCAL index and is NEVER
+   * the ambient Turso placeholder, so the corpus route is the same on every
+   * machine and under every environment.
+   */
+  it('targets the repository local index and never the ambient placeholder', async () => {
+    const capturedOptions = await captureCorpusSearchOptions();
+
+    expect(capturedOptions.length).toBeGreaterThan(0);
+    expect(
+      capturedOptions.map((options) =>
+        normalizeCapturedTarget(options.databasePath),
+      ),
+    ).toEqual(capturedOptions.map(() => LOCAL_INDEX_PATH));
+    expect(
+      capturedOptions
+        .map((options) => String(options.databasePath ?? ''))
+        .filter((value) => value.includes(AMBIENT_PLACEHOLDER)),
+    ).toEqual([]);
+  });
+});
+
+/**
+ * The RED contract of the duration-base stability lane (R11).
+ *
+ * The producer writes the transient dispatch record of a slice on EVERY
+ * heartbeat of that slice identity, and the helper that writes the record
+ * stamps a FRESH monotonic base whenever the caller omits one. The producer
+ * omits it today, so the second heartbeat of a slice identity RE-STAMPS the
+ * base and the writer measures the slice window from the LAST heartbeat
+ * instead of the FIRST dispatch.
+ *
+ * The two cases below are the contract of the fix: the FIRST base of a slice
+ * identity survives every producer heartbeat (RED-1), and the preserved base
+ * never FREEZES the heartbeat's live currency signals (RED-2).
+ */
+describe('neataptic-workflow-mcp produceSliceDispatch duration-base RED contract', () => {
+  /** The plan path both heartbeats share; the persisted plan id derives from it. */
+  const RED_PLAN_PATH = 'plans/__red-duration-base.plans.md';
+
+  /** The slice identity both heartbeats share. */
+  const RED_SLICE_ID = 'TR-S6-DURATION-BASE';
+
+  /** The temporary root of this lane's fixtures. */
+  let fixtureRoot = '';
+
+  /** The temporary directory the dispatch records are written to. */
+  let dispatchDirectory = '';
+
+  /** The temporary observation log the dispatch sequence number is counted from. */
+  let observationLogPath = '';
+
+  beforeEach(async () => {
+    fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'neataptic-duration-base-'));
+    dispatchDirectory = path.join(fixtureRoot, 'dispatch');
+    observationLogPath = path.join(fixtureRoot, 'tool-executions.jsonl');
+    await writeFile(observationLogPath, '', 'utf8');
+  });
+
+  afterEach(async () => {
+    await rm(fixtureRoot, { recursive: true, force: true });
+  });
+
+  /**
+   * Build a probe reader whose delivered-token signal is demonstrated, so the
+   * dispatch measures the token count this lane passes in.
+   *
+   * @returns {Function} The injectable probe reader.
+   */
+  function demonstratedProbeReader() {
+    return async () => ({
+      schema_version: 1,
+      report: 'attribution-sources',
+      signals: [
+        {
+          signal: 'context_tokens_delivered',
+          verdict: 'demonstrated',
+          owner: 'the workflow MCP (get_slice_context)',
+          measures:
+            'context tokens DELIVERED to the slice, not model consumption',
+          summary: 'the RED lane stubs the probe verdict',
+        },
+      ],
+    });
+  }
+
+  /**
+   * Dispatch the SAME slice identity twice and return both dispatch outcomes
+   * and both records as they stand on disk.
+   *
+   * The observation log grows between the two heartbeats, so the second
+   * heartbeat carries a different dispatch sequence number, and the pause
+   * guarantees that a re-stamped monotonic base would differ from the first.
+   *
+   * @returns {Promise<Record<string, unknown>>} The dispatch outcomes and records.
+   */
+  async function dispatchTwice() {
+    const identity = {
+      plan_id: derivePlanId(RED_PLAN_PATH),
+      slice_id: RED_SLICE_ID,
+    };
+
+    const first = await produceSliceDispatch({
+      planPath: RED_PLAN_PATH,
+      sliceId: RED_SLICE_ID,
+      tokenCount: 7,
+      measured: true,
+      probeReader: demonstratedProbeReader(),
+      dispatchRecordDirectory: dispatchDirectory,
+      observationLogPath,
+    });
+    const firstRecord = readDispatchRecord(identity, { directory: dispatchDirectory });
+
+    await appendFile(observationLogPath, '{"tool":"read"}\n', 'utf8');
+    await delay(5);
+
+    const second = await produceSliceDispatch({
+      planPath: RED_PLAN_PATH,
+      sliceId: RED_SLICE_ID,
+      tokenCount: 42,
+      measured: true,
+      probeReader: demonstratedProbeReader(),
+      dispatchRecordDirectory: dispatchDirectory,
+      observationLogPath,
+    });
+    const secondRecord = readDispatchRecord(identity, { directory: dispatchDirectory });
+
+    return { first, second, firstRecord, secondRecord };
+  }
+
+  /**
+   * RED-1: the second producer heartbeat of a slice identity PRESERVES the
+   * first base, so the measured window starts at the FIRST dispatch and not
+   * at the LAST heartbeat.
+   */
+  it('preserves the first dispatch base across a second producer heartbeat', async () => {
+    const { first, second, firstRecord, secondRecord } = await dispatchTwice();
+
+    expect({
+      firstOpened: first.opened,
+      secondOpened: second.opened,
+      firstStatus: firstRecord.status,
+      secondStatus: secondRecord.status,
+    }).toEqual({
+      firstOpened: true,
+      secondOpened: true,
+      firstStatus: 'OK',
+      secondStatus: 'OK',
+    });
+    expect(secondRecord.record.started_monotonic_ns).toBe(
+      firstRecord.record.started_monotonic_ns,
+    );
+  });
+
+  /**
+   * RED-2: the preserved base does NOT freeze the heartbeat - the second
+   * dispatch still refreshes `dispatch_seq` and `context_tokens_delivered`
+   * from the incoming record, so the record always carries the live currency
+   * and token signals of the heartbeat that wrote it.
+   */
+  it('refreshes the heartbeat currency signals while the preserved base stands', async () => {
+    const { firstRecord, secondRecord } = await dispatchTwice();
+
+    expect({
+      firstStatus: firstRecord.status,
+      secondStatus: secondRecord.status,
+    }).toEqual({
+      firstStatus: 'OK',
+      secondStatus: 'OK',
+    });
+    expect({
+      base: secondRecord.record.started_monotonic_ns,
+      dispatchSeq: secondRecord.record.dispatch_seq,
+      delivered: secondRecord.record.context_tokens_delivered,
+    }).toEqual({
+      base: firstRecord.record.started_monotonic_ns,
+      dispatchSeq: 1,
+      delivered: 42,
+    });
+  });
+});
 
 describe('neataptic-workflow-mcp get_slice_context archive retention', () => {
   /**

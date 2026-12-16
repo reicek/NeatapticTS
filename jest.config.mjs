@@ -28,6 +28,10 @@ const config = {
           'ts-jest',
           { useESM: true, tsconfig: 'tsconfig.test.json', diagnostics: true },
         ],
+        '^.+robot-sprite-data\\.js$': [
+          'ts-jest',
+          { useESM: true, tsconfig: 'tsconfig.neatenstein.json', diagnostics: true },
+        ],
         '^.+assimilate-repo\\.mjs$': [
           '<rootDir>/scripts/agent-customization/mcp/__tests__/mjs-cjs-transformer.cjs',
         ],
@@ -226,6 +230,20 @@ const config = {
       testTimeout: 300000,
     },
     {
+      displayName: 'telemetry-scripts',
+      testMatch: ['**/scripts/telemetry/**/*.test.mjs'],
+      testEnvironment: 'node',
+      transform: {},
+      coverageDirectory: 'coverage/project-telemetry-scripts',
+      coverageReporters: ['lcov', 'text', 'html', 'json', 'json-summary'],
+      collectCoverageFrom: [
+        'scripts/telemetry/**/*.mjs',
+        '!scripts/telemetry/**/*.test.mjs',
+      ],
+      testPathIgnorePatterns: ['/node_modules/', '/dist/'],
+      testTimeout: 300000,
+    },
+    {
       displayName: 'mcp-semantic-scripts',
       testMatch: ['**/scripts/mcp-semantic/**/*.test.ts'],
       preset: 'ts-jest/presets/default-esm',
@@ -311,6 +329,14 @@ const config = {
         'scripts/trace-compress.mjs',
         'scripts/trace-summarize.mjs',
       ],
+    },
+    {
+      displayName: 'build-scripts-mjs',
+      testMatch: ['**/scripts/build-*.test.mjs'],
+      testEnvironment: 'node',
+      transform: {},
+      testTimeout: 300000,
+      collectCoverageFrom: ['scripts/build-neatracing.mjs'],
     },
   ],
   testMatch: [

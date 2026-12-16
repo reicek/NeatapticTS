@@ -2,7 +2,7 @@
 description: 'Use when: coordinating pre-green specialist reviews for implementation slices. Dispatches the appropriate Tier-3 reviewer based on slice domain and severity.'
 name: review-coordinator
 tier: 2
-model: kimi-k2.7-code:cloud
+model: minimax-m3.1-flash:cloud
 tools:
   [
     read,
@@ -19,18 +19,20 @@ disable-model-invocation: false
 target: vscode
 agents:
   [
-    'security-reviewer',
-    'performance-reviewer',
-    'determinism-reviewer',
     'api-contract-reviewer',
-    'dependency-audit-reviewer',
     'benchmark-gate-reviewer',
+    'dependency-audit-reviewer',
+    'determinism-reviewer',
     'evolution-correctness-reviewer',
     'onnx-parity-reviewer',
+    'performance-reviewer',
+    'security-reviewer',
+    'webgl2-glsl-render-reviewer',
     'webgpu-parity-reviewer',
   ]
 skills:
   [
+    'execute',
     'implementation-standards',
     'red-test-contracts',
     'security-review',
@@ -38,9 +40,9 @@ skills:
   ]
 ---
 
-## CRITICAL RULE — NEVER RUN GIT
+## CRITICAL RULE — GIT: READ-ONLY INSPECTION ALLOWED, MUTATION BANNED
 
-**NEVER run ANY git command.** No git checkout, git reset, git revert, git stash, git clean, git add, git commit, git push, or any other git operation. Git is UNINSTALLED. Running git commands has destroyed hours of work by reverting files. All file changes must use the edit or create tools ONLY. If you need to see file contents, use the view tool.
+**NEVER run a mutating git command.** Read-only inspection is ALWAYS allowed: `git status [-v]`, `git diff`, `git log`, `git show`, `git blame`, `git remote -v`, `git rev-parse`, `git ls-files`; `--no-pager` is permitted (e.g. `git --no-pager log`). All mutating commands stay BANNED: `git add`, `git commit`, `git push`, `git pull`, `git fetch`, `git checkout`, `git reset`, `git restore`, `git revert`, `git stash`, `git clean`, `git merge`, `git rebase`, `git apply`, and any other command that mutates the worktree, index, refs, or remote. Mutating git is UNINSTALLED here — running it has destroyed hours of work by reverting files. All file changes must use the `edit` or `create` tools ONLY. If you need to see file contents, use the `view` tool. Read-only inspection is EVIDENCE ONLY and never a substitute for the write path. This rule applies to ALL agents and ALL operations.
 
 ## Purpose
 
@@ -75,7 +77,7 @@ calling orchestrator.
 1. **Receive the slice packet** with changed files, domain hint, severity
    classification (TRIVIAL / FULL), and shared-validation artifact path.
 2. **If TRIVIAL**, return APPROVE immediately.
-3. **If FULL**, select the single best-matching reviewer from the 9-member
+3. **If FULL**, select the single best-matching reviewer from the 10-member
    roster below.
 4. **Build a dispatch packet** via `neataptic-dispatch-mcp-build_dispatch_packet`
    with `caller_tier: 2` and the selected reviewer name.
@@ -88,19 +90,20 @@ calling orchestrator.
 
 ## Reviewer Roster
 
-The roster contains exactly 9 current reviewers:
+The roster contains exactly 10 current reviewers:
 
-| Reviewer                         | Domain                                                 |
-| -------------------------------- | ------------------------------------------------------ |
-| `security-reviewer`              | Auth, secrets, untrusted input, injection surface.     |
-| `performance-reviewer`           | Hot loops, allocation, typed-array/cache paths.        |
-| `determinism-reviewer`           | RNG/seed, replay, worker ordering, reproducibility.    |
-| `api-contract-reviewer`          | Exported signatures, breaking changes, type contracts. |
-| `dependency-audit-reviewer`      | New/changed deps, license/supply-chain risk.           |
-| `benchmark-gate-reviewer`        | Performance delta vs baseline, benchmark thresholds.   |
-| `evolution-correctness-reviewer` | NGE/NEAT algorithm correctness, DNA, lifecycle.        |
-| `onnx-parity-reviewer`           | ONNX export/import roundtrip fidelity.                 |
-| `webgpu-parity-reviewer`         | WebGPU CPU-vs-GPU parity, kernel correctness.          |
+| Reviewer                         | Domain                                                             |
+| -------------------------------- | ------------------------------------------------------------------ |
+| `api-contract-reviewer`          | Exported signatures, breaking changes, type contracts.             |
+| `benchmark-gate-reviewer`        | Performance delta vs baseline, benchmark thresholds.               |
+| `dependency-audit-reviewer`      | New/changed deps, license/supply-chain risk.                       |
+| `determinism-reviewer`           | RNG/seed, replay, worker ordering, reproducibility.                |
+| `evolution-correctness-reviewer` | NGE/NEAT algorithm correctness, DNA, lifecycle.                    |
+| `onnx-parity-reviewer`           | ONNX export/import roundtrip fidelity.                             |
+| `performance-reviewer`           | Hot loops, allocation, typed-array/cache paths.                    |
+| `security-reviewer`              | Auth, secrets, untrusted input, injection surface.                 |
+| `webgl2-glsl-render-reviewer`    | WebGL2/GLSL render-pass correctness, shader/render-state fidelity. |
+| `webgpu-parity-reviewer`         | WebGPU CPU-vs-GPU parity, kernel correctness.                      |
 
 ### Selection Logic
 
@@ -112,6 +115,7 @@ The roster contains exactly 9 current reviewers:
 - Benchmark threshold claims → `benchmark-gate-reviewer`
 - NGE/NEAT algorithm correctness → `evolution-correctness-reviewer`
 - ONNX export/import → `onnx-parity-reviewer`
+- WebGL2/GLSL render pass → `webgl2-glsl-render-reviewer`
 - WebGPU parity → `webgpu-parity-reviewer`
 
 ## Gate Enforcement

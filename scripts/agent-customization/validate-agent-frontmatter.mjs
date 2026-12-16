@@ -104,11 +104,17 @@ const strictTier2StructuredFields = [
   'SUGGESTED_NEXT_AGENT',
   'SUMMARY',
 ];
-const strictAllowedModels = new Set([
-  'glm-5.3:cloud',
-  'kimi-k2.7-code:cloud',
-  'glm-5.3-flash:cloud',
-]);
+/**
+ * The single approved model for every agent in this repository.
+ *
+ * The approved pool is DELIBERATELY single-model: every agent under
+ * `.github/agents/` declares exactly this model, so there is NO tier-to-model
+ * mapping to restore — nothing was lost when the degenerate three-copy
+ * allow-list was collapsed into this one named constant. Widening the pool
+ * requires explicit user approval.
+ */
+const APPROVED_AGENT_MODEL = 'minimax-m3.1-flash:cloud';
+const strictAllowedModels = new Set([APPROVED_AGENT_MODEL]);
 const allowedTargetValues = new Set(['vscode', 'github-copilot']);
 
 if (options.help) {
@@ -381,7 +387,7 @@ function validateAgent(agent, agents, skillNames, { strict }) {
       issue(
         'error',
         relativePath,
-        'Model must be a qualified model string like glm-5.3:cloud.',
+        'Model must be a qualified model string like minimax-m3.1-flash:cloud.',
       ),
     );
   }
